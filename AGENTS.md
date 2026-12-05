@@ -1,5 +1,15 @@
 # AGENTS.md — N8 Cineplex
 
+## Đưa hướng dẫn GitNexus vào repository — 2026-12-05
+
+<!-- GITNEXUS_AGENT_GUIDE_20261205 -->
+Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (công cụ phân tích code cho coding agent) do GitNexus tự sinh: cuối `AGENTS.md`, đầu `CLAUDE.md` và 6 skill trong `.claude/skills/gitnexus-*`. Trạng thái: `Hoàn thành` phần tài liệu.
+
+- Khối nằm giữa `<!-- gitnexus:start -->` và `<!-- gitnexus:end -->`. GitNexus ghi đè phần này khi chạy analyze, nên không sửa tay bên trong; nội dung riêng của dự án đặt ngoài cặp marker.
+- Thư mục index `.gitnexus/` không commit. Máy hiện tại loại nó bằng `.git/info/exclude`, chưa có trong `.gitignore`, nên thành viên tự chạy analyze cần tránh commit thư mục này.
+- Chỉ sửa tài liệu/hướng dẫn, không đổi source nên không cần build/deploy.
+
+
 ## Chốt tính năng Staff/Admin cuối kỳ — 2026-12-05
 
 <!-- STAFF_ADMIN_FINAL_SCOPE_20261205 -->
@@ -2074,3 +2084,48 @@ Gate quan sát: build/typecheck/format và150/150 local; PostgreSQL cô lập27/
 Rollback source ?? th?c thi tr?n b?n sao b?ng ROLLBACK.sh --request-budget: c?ng npm run build && npm test ??t BASELINE150?MODIFIED150?ROLLBACK150, exit0;336 pristine hashes kh?p. Probe c?ng100000? gi?: baseline1GET+1POST, modified0GET+1POST, rollback1GET+1POST, ??uSUCCEEDED/exit0. Kh?ng ph?i rollback DB/ti?n th?t. Root v? candidate gi? MODIFIED, ngu?n Android kh?ng thay, README root v?n r?ng. B?n role c? MODIFIED_FILE.zip/DIFF_FILE.patch/VERIFICATION.txt/ROLLBACK.sh ti?p t?c m? r?ng, kh?ng thay b?.
 
 C?c l?i test/command ban ??u ???c gi? trong ledger: fixture thi?u field/quoting/encoding, old expectation t? replay/time ch?a due, ch?y PG nh?m superuser v? thi?u mount theme Linux. ?? s?a ??ng fixture/setup/ch?nh s?ch user ?? ch?t, kh?ng gi?m b?o v? t?i ch?nh ?? qua test. Ch?a c? ki?m th? mua/ho?n ng?n h?ng th?t m?i, CI GitHub hay ?i?n tho?i v?t l?; kh?ng cam k?t nh? cung c?p h?t429. Payload Payout/credential kh?ng ??a v?o source/log. Ch?a t?o APK/release ho?c t? c?ng b? GitHub trong ??t n?y.
+
+<!-- gitnexus:start -->
+# GitNexus — Code Intelligence
+
+This project is indexed by GitNexus as **N8_Cineplex-Project** (7453 symbols, 20697 relationships, 618 execution flows).
+
+> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
+
+## Always Do
+
+- **MUST run impact before editing.** Use `impact({target: "symbolName", direction: "upstream"})` or `node .gitnexus/run.cjs impact "symbolName" --direction upstream --repo .`; report callers, processes, and risk. Never substitute grep for graph analysis.
+- **MUST analyze graph changes before committing.** Use `detect_changes({scope: "all"})` (MCP) or `node .gitnexus/run.cjs detect-changes --scope all --repo .` (CLI fallback). `partial: true` or `truncated: true` is not a clean check — a zero means unseen, not unaffected; re-run it. For regression review: `detect_changes({scope: "compare", base_ref: "main"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "main" --repo .`.
+- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxes` to waive a HIGH/CRITICAL `risk` warning. Compare File/symbol: MCP File omits axes; Graph-RAG expands File.
+- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty caller set is not evidence the symbol is unused — it can also mean the callers are not resolvable by the index (plain-object property access, dynamic dispatch, cross-language calls). `impact` pairs `UNKNOWN` with a `riskNote` saying so. Confirm with a text search before treating the symbol as safe to change or delete; do not proceed on the strength of a zero.
+- **MUST use `query({search_query: "concept"})` for concepts/flows, `context({name: "symbolName"})` for a named symbol, or `impact` for blast radius, on read-only callers, dependencies, imports, or execution flow.** Graph first; text search only for empty/`UNKNOWN`/literals.
+- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
+
+## Never Do
+
+- NEVER edit a function, class, or method before MCP/CLI impact analysis.
+- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, and never read `UNKNOWN` as an all-clear — it means the walk could not answer, which is the one verdict that requires confirming by other means.
+- NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
+- NEVER commit before MCP/CLI graph change analysis.
+
+## Resources
+
+| Resource | Use for |
+| --- | --- |
+| `gitnexus://repo/N8_Cineplex-Project/context` | Codebase overview, check index freshness |
+| `gitnexus://repo/N8_Cineplex-Project/clusters` | All functional areas |
+| `gitnexus://repo/N8_Cineplex-Project/processes` | All execution flows |
+| `gitnexus://repo/N8_Cineplex-Project/process/{name}` | Step-by-step execution trace |
+
+## CLI
+
+| Task | Read this skill file |
+| --- | --- |
+| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
+| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
+| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
+| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
+| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
+
+<!-- gitnexus:end -->
