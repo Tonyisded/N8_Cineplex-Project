@@ -6,7 +6,7 @@
 Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (công cụ phân tích code cho coding agent) do GitNexus tự sinh: cuối `AGENTS.md`, đầu `CLAUDE.md` và 6 skill trong `.claude/skills/gitnexus-*`. Trạng thái: `Hoàn thành` phần tài liệu.
 
 - Khối nằm giữa `<!-- gitnexus:start -->` và `<!-- gitnexus:end -->`. GitNexus ghi đè phần này khi chạy analyze, nên không sửa tay bên trong; nội dung riêng của dự án đặt ngoài cặp marker.
-- Thư mục index `.gitnexus/` không commit. Máy hiện tại loại nó bằng `.git/info/exclude`, chưa có trong `.gitignore`, nên thành viên tự chạy analyze cần tránh commit thư mục này.
+- Thư mục index `.gitnexus/` không commit; đã thêm vào `.gitignore` nên clone của mọi thành viên đều tự bỏ qua.
 - Chỉ sửa tài liệu/hướng dẫn, không đổi source nên không cần build/deploy.
 
 

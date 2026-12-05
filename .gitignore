@@ -23,6 +23,7 @@ out/
 .cache/
 .parcel-cache/
 .turbo/
+.gitnexus/
 backend/src/generated/
 
 # Android / Gradle / Kotlin / native build output
