@@ -1,5 +1,97 @@
 # AGENTS.md — N8 Cineplex
 
+## Đưa hướng dẫn GitNexus vào repository — 2026-12-05
+
+<!-- GITNEXUS_AGENT_GUIDE_20261205 -->
+Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (công cụ phân tích code cho coding agent) do GitNexus tự sinh: cuối `AGENTS.md`, đầu `CLAUDE.md` và 6 skill trong `.claude/skills/gitnexus-*`. Trạng thái: `Hoàn thành` phần tài liệu.
+
+- Khối nằm giữa `<!-- gitnexus:start -->` và `<!-- gitnexus:end -->`. GitNexus ghi đè phần này khi chạy analyze, nên không sửa tay bên trong; nội dung riêng của dự án đặt ngoài cặp marker.
+- Thư mục index `.gitnexus/` không commit; đã thêm vào `.gitignore` nên clone của mọi thành viên đều tự bỏ qua.
+- Chỉ sửa tài liệu/hướng dẫn, không đổi source nên không cần build/deploy.
+
+
+## Chốt tính năng Staff/Admin cuối kỳ — 2026-12-05
+
+<!-- STAFF_ADMIN_FINAL_SCOPE_20261205 -->
+**Đặc tả hiện hành do người dùng chốt ngày 05/12/2026 cho phần Staff/Admin của giai đoạn cuối kỳ (Task38–43). Thay danh sách quyền STAFF/ADMIN cũ (Plan mục 2.2–2.3, AGENTS mục 5) và bước xác nhận giao combo riêng (Plan mục 18–19, AGENTS mục 18); hủy suất chiếu (Plan mục 21, AGENTS mục 20) không thuộc phạm vi cuối kỳ. Trạng thái: `Chưa làm` — mới chốt đặc tả, chưa có code, API hay migration.**
+
+### Staff
+
+1. **Quét QR check-in.** Mỗi khách chỉ quét một lần, nhân viên đưa combo luôn lúc đó. Màn kết quả hiện danh sách combo cần đưa, hệ thống ghi lại nhân viên nào đã quét.
+2. **Tra cứu đơn/vé.** Tìm theo booking code hoặc email (email hiển thị che bớt). Kết quả hiện theo dòng thời gian: đặt vé → thanh toán → phát vé → gửi email → hoàn tiền. Có nút gửi lại email vé và nút kiểm tra lại thanh toán.
+3. **Xử lý yêu cầu hỗ trợ.** Nhận, trả lời và đóng yêu cầu của khách. Việc liên quan tới tiền thì chuyển cho Admin. Chi tiết ở phần Yêu cầu hỗ trợ bên dưới.
+4. **Báo hết combo.** Staff bật/tắt combo. Combo bị tắt hiện xám, có chữ "Đã hết" trên app của khách và không chọn được.
+5. **Đồ thất lạc theo ghế.** Staff chọn suất, chọn ghế và mô tả món đồ, hệ thống tự gửi push và email cho người đã đặt ghế đó. Staff không thấy thông tin liên lạc của khách.
+
+### Admin
+
+1. **Quản lý tài khoản Staff.** Tạo tài khoản (hệ thống gửi email để staff tự đặt mật khẩu), khóa và mở lại.
+2. **Xử lý vấn đề thanh toán/hoàn tiền.** Danh sách giao dịch cần kiểm tra (đã có).
+   - **Nút "Chi tiếp"** cho lệnh hoàn đang chờ nạp quỹ. API `resume` đã có sẵn, chỉ thiếu nút trên app.
+3. **Hộp yêu cầu hỗ trợ của Admin.** Gồm các yêu cầu do staff chuyển lên và mọi yêu cầu "Góp ý dịch vụ". Góp ý đi thẳng tới Admin vì có thể là khiếu nại về chính nhân viên đang trực. Có yêu cầu mới thì Admin nhận push.
+   - **Nối yêu cầu với giao dịch của cùng đơn:** Admin xử lý xong giao dịch ở mục 2 thì yêu cầu tự chuyển sang "Đã giải quyết" và khách nhận thông báo.
+4. **Xem đơn hàng.** Dùng lại màn tra cứu của Staff, có thêm chi tiết thanh toán.
+5. **Dashboard thống kê.** Xem theo hôm nay, 7 ngày hoặc 30 ngày:
+   - Doanh thu thực (tiền đã nhận trừ tiền đã hoàn)
+   - Số vé bán và tỉ lệ lấp đầy ghế
+   - Tỉ lệ hoàn vé và tỉ lệ khách không đến
+   - Tỉ lệ đơn có combo
+   - Lượt dùng voucher
+   - Thống kê yêu cầu hỗ trợ theo loại
+6. **Quản lý combo.** Sửa giá (chỉ áp dụng cho đơn mới), đổi ảnh, bật/tắt.
+
+### Yêu cầu hỗ trợ (ticket)
+
+- Mỗi yêu cầu gắn với một đơn hoặc vé, nên staff mở ra là thấy ngay suất chiếu, ghế, trạng thái thanh toán và hoàn tiền.
+- Trạng thái: Mới → Staff nhận → Chờ khách trả lời → Đã giải quyết hoặc Chuyển Admin → Đóng.
+- App chỉ hiện những loại yêu cầu phù hợp với trạng thái hiện tại của vé.
+- Trước khi tạo yêu cầu, app gợi ý khách tự xử lý trước (ví dụ bấm kiểm tra thanh toán). Vẫn chưa được thì mới tạo yêu cầu.
+- Yêu cầu liên quan tới tiền thì staff chuyển cho Admin. Riêng "Góp ý dịch vụ" đi thẳng tới Admin.
+- Khi staff báo nhặt được đồ (đồ thất lạc theo ghế), hệ thống tạo luôn một yêu cầu cho khách, để khách trả lời ngay trong đó.
+
+| Loại yêu cầu | Khi nào khách thấy | Cách xử lý |
+|---|---|---|
+| Hoàn tiền chưa về hoặc bị lỗi | Đơn đã yêu cầu hoàn tiền | Staff xem trạng thái hoàn tiền và từng lần chi để giải thích cho khách. Giao dịch lỗi đã tự vào danh sách của Admin để Admin xử lý |
+| Đã chuyển tiền nhưng chưa có vé | Đơn đang chờ hoặc đã hết hạn thanh toán | Staff bấm kiểm tra lại thanh toán. Nếu khách chuyển lệch tiền hoặc chuyển trễ thì chuyển cho Admin |
+| Chưa nhận email vé | Đơn đã thanh toán | Staff xem email đã gửi mấy lần rồi bấm gửi lại |
+| Không dùng được voucher | Lúc thanh toán | Staff giải thích điều kiện voucher, ví dụ FIRST50 chỉ dành cho tài khoản chưa từng mua vé và mỗi đơn chỉ dùng một voucher |
+| Cần hỗ trợ đặc biệt (xe lăn, người cao tuổi, trẻ nhỏ) | Trước giờ chiếu | Staff biết trước suất và ghế để ra cửa đón khách |
+| Báo mất đồ | Sau giờ chiếu | Staff biết ngay suất và ghế để tìm, rồi đối chiếu với đồ đã nhặt được |
+| Góp ý dịch vụ | Sau giờ chiếu | Đi thẳng tới Admin, vì có thể là khiếu nại về nhân viên. Số liệu tự lên dashboard |
+
+### Quy tắc triển khai
+
+- Staff không chạm tới tiền: không hoàn tiền, không sửa order/payment. Yêu cầu liên quan tiền chuyển Admin và đi qua payment issue/nghĩa vụ hoàn hiện có, không tạo lệnh chi mới.
+- Check-in: cùng một transaction ghi `checked_in_at` và `combo_redeemed_at` (nếu order có combo), lưu nhân viên check-in; không còn bước redeem combo riêng.
+- Database: ngoại lệ có chủ đích cho luật 10 bảng (Plan mục 26, AGENTS mục 6) — thêm tối đa 2 bảng cho yêu cầu hỗ trợ (yêu cầu và tin nhắn của yêu cầu); `tickets` thêm cột lưu nhân viên check-in. Báo hết combo dùng `combos.status` có sẵn; đồ thất lạc tra `order_seats`, không thêm bảng.
+- Đồ thất lạc chỉ báo cho chủ đơn có ghế chưa hoàn trong suất đó; staff không thấy email/SĐT của khách.
+- Push/email dùng FCM và email giao dịch hiện có; `FCM_ENABLED` và `TRANSACTION_EMAIL_ENABLED` mặc định false nên môi trường demo phải bật.
+- Ảnh combo dùng lại pipeline upload ảnh đại diện (tối đa 5 MB, chuyển WebP).
+- Endpoint cho các tính năng mới chốt ở Task38; Plan mục 29.7–29.8 (API) và 30 (màn hình) cập nhật khi triển khai.
+
+### Tiến độ
+
+| Hạng mục | Trạng thái | Phần còn lại / bước tiếp theo |
+| --- | --- | --- |
+| Đặc tả Staff/Admin cuối kỳ | Hoàn thành phần tài liệu | Cả nhóm xác nhận ở Task40 |
+| API, phân quyền và migration (Task38) | Chưa làm | Thiết kế endpoint, thêm bảng yêu cầu hỗ trợ và cột nhân viên check-in |
+| Màn Staff tra cứu vé/đơn (Task39) | Chưa làm | — |
+| Luồng Staff hỗ trợ sự cố (Task43) | Chưa làm | Có thể gộp đồ thất lạc theo ghế |
+| Quét QR check-in, màn yêu cầu hỗ trợ phía khách, báo hết combo, toàn bộ phần Admin | Chưa làm | Chưa có task trong timeline; gán người ở Task40 |
+
+Chỉ sửa tài liệu, không đổi source nên không cần build/deploy.
+
+
+## Xác nhận công bố v1.9 — 2026-11-07
+
+<!-- EMAIL_VERIFICATION_V19_GITHUB_PUBLICATION_20261107 -->
+Đã commit/push source5d647cfae15a6dd42e0ddf619aa7b706da22ec4d lên branch mới feat/nguyen-required-email-verification-v1.9, annotated tag/tên release chỉ v1.9, không sửa main hoặc di chuyển tag cũ. GitHub xác nhận Author/Committer cùng tài khoản thnguyen290106, dùng noreply, không co-author. Release kiểm thử: https://github.com/Tonyisded/N8_Cineplex-Project/releases/tag/v1.9. Asset N8-Cineplex-1.9.apk versionCode10/versionName1.9 và SHA256SUMS.txt đã upload; tải công khai từ GitHub kiểm chứng SHA2563517e6d1eaf0011486659d9a8f7a7ad706a96290922933b024d8618b40dc86df khớp APK root/emulator. Đây là APK ký debug/prerelease, không nhận là bản Play Store.
+
+Gate mới trước công bố: backend build/typecheck/format180/180; Android build/lint93/93 và native2/2 cho hai đường vào cùng form xác minh. Gmail thật1/1,360dp/fontScale1.3 và BASELINE/ROLLBACK các mục dưới là bằng chứng phát triển đã chạy, không nhận là test mới khi upload. Live test nay nhận liveEmailGateEmail qua instrumentation argument có liveEmailGate=true; không hardcode/công bố email cá nhân trong phần thêm mới. Không chạy lại live test hoặc xóa tài khoản trong lần công bố này.
+
+Bản ghi này thay trạng thái chưa commit/push/release bên dưới, giữ lịch sử và tag ở source đã build. README root0byte, không commit APK/log/evidence/env/key/token. Cùng4role ngoài Git tiếp tục mở rộng/mở đọc. VPS auth đã deploy từ lượt phát triển; phát hành GitHub không deploy lại hoặc đổi manifest minimum7/latest9, APK tải qua VPS vẫn bản trước. Chưa ép cập nhật các máy cũ; muốn áp dụng rộng cần chuyển download/manifest sau khi có yêu cầu triển khai. Chưa kiểm tra CI remote/máy vật lý hoặc tạo thu–chi thật mới.
+
+
 ## Form yêu cầu xác minh email và test lại Gmail — 2026-11-07
 
 <!-- REQUIRED_EMAIL_FORM_RETEST_20261107 -->
@@ -1992,3 +2084,48 @@ Gate quan sát: build/typecheck/format và150/150 local; PostgreSQL cô lập27/
 Rollback source ?? th?c thi tr?n b?n sao b?ng ROLLBACK.sh --request-budget: c?ng npm run build && npm test ??t BASELINE150?MODIFIED150?ROLLBACK150, exit0;336 pristine hashes kh?p. Probe c?ng100000? gi?: baseline1GET+1POST, modified0GET+1POST, rollback1GET+1POST, ??uSUCCEEDED/exit0. Kh?ng ph?i rollback DB/ti?n th?t. Root v? candidate gi? MODIFIED, ngu?n Android kh?ng thay, README root v?n r?ng. B?n role c? MODIFIED_FILE.zip/DIFF_FILE.patch/VERIFICATION.txt/ROLLBACK.sh ti?p t?c m? r?ng, kh?ng thay b?.
 
 C?c l?i test/command ban ??u ???c gi? trong ledger: fixture thi?u field/quoting/encoding, old expectation t? replay/time ch?a due, ch?y PG nh?m superuser v? thi?u mount theme Linux. ?? s?a ??ng fixture/setup/ch?nh s?ch user ?? ch?t, kh?ng gi?m b?o v? t?i ch?nh ?? qua test. Ch?a c? ki?m th? mua/ho?n ng?n h?ng th?t m?i, CI GitHub hay ?i?n tho?i v?t l?; kh?ng cam k?t nh? cung c?p h?t429. Payload Payout/credential kh?ng ??a v?o source/log. Ch?a t?o APK/release ho?c t? c?ng b? GitHub trong ??t n?y.
+
+<!-- gitnexus:start -->
+# GitNexus — Code Intelligence
+
+This project is indexed by GitNexus as **N8_Cineplex-Project** (7453 symbols, 20697 relationships, 618 execution flows).
+
+> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
+
+## Always Do
+
+- **MUST run impact before editing.** Use `impact({target: "symbolName", direction: "upstream"})` or `node .gitnexus/run.cjs impact "symbolName" --direction upstream --repo .`; report callers, processes, and risk. Never substitute grep for graph analysis.
+- **MUST analyze graph changes before committing.** Use `detect_changes({scope: "all"})` (MCP) or `node .gitnexus/run.cjs detect-changes --scope all --repo .` (CLI fallback). `partial: true` or `truncated: true` is not a clean check — a zero means unseen, not unaffected; re-run it. For regression review: `detect_changes({scope: "compare", base_ref: "main"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "main" --repo .`.
+- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxes` to waive a HIGH/CRITICAL `risk` warning. Compare File/symbol: MCP File omits axes; Graph-RAG expands File.
+- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty caller set is not evidence the symbol is unused — it can also mean the callers are not resolvable by the index (plain-object property access, dynamic dispatch, cross-language calls). `impact` pairs `UNKNOWN` with a `riskNote` saying so. Confirm with a text search before treating the symbol as safe to change or delete; do not proceed on the strength of a zero.
+- **MUST use `query({search_query: "concept"})` for concepts/flows, `context({name: "symbolName"})` for a named symbol, or `impact` for blast radius, on read-only callers, dependencies, imports, or execution flow.** Graph first; text search only for empty/`UNKNOWN`/literals.
+- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
+
+## Never Do
+
+- NEVER edit a function, class, or method before MCP/CLI impact analysis.
+- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, and never read `UNKNOWN` as an all-clear — it means the walk could not answer, which is the one verdict that requires confirming by other means.
+- NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
+- NEVER commit before MCP/CLI graph change analysis.
+
+## Resources
+
+| Resource | Use for |
+| --- | --- |
+| `gitnexus://repo/N8_Cineplex-Project/context` | Codebase overview, check index freshness |
+| `gitnexus://repo/N8_Cineplex-Project/clusters` | All functional areas |
+| `gitnexus://repo/N8_Cineplex-Project/processes` | All execution flows |
+| `gitnexus://repo/N8_Cineplex-Project/process/{name}` | Step-by-step execution trace |
+
+## CLI
+
+| Task | Read this skill file |
+| --- | --- |
+| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
+| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
+| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
+| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
+| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
+
+<!-- gitnexus:end -->
