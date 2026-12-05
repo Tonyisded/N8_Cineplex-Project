@@ -1,5 +1,77 @@
 # AGENTS.md — N8 Cineplex
 
+## Chốt tính năng Staff/Admin cuối kỳ — 2026-12-05
+
+<!-- STAFF_ADMIN_FINAL_SCOPE_20261205 -->
+**Đặc tả hiện hành do người dùng chốt ngày 05/12/2026 cho phần Staff/Admin của giai đoạn cuối kỳ (Task38–43). Thay danh sách quyền STAFF/ADMIN cũ (Plan mục 2.2–2.3, AGENTS mục 5) và bước xác nhận giao combo riêng (Plan mục 18–19, AGENTS mục 18); hủy suất chiếu (Plan mục 21, AGENTS mục 20) không thuộc phạm vi cuối kỳ. Trạng thái: `Chưa làm` — mới chốt đặc tả, chưa có code, API hay migration.**
+
+### Staff
+
+1. **Quét QR check-in.** Mỗi khách chỉ quét một lần, nhân viên đưa combo luôn lúc đó. Màn kết quả hiện danh sách combo cần đưa, hệ thống ghi lại nhân viên nào đã quét.
+2. **Tra cứu đơn/vé.** Tìm theo booking code hoặc email (email hiển thị che bớt). Kết quả hiện theo dòng thời gian: đặt vé → thanh toán → phát vé → gửi email → hoàn tiền. Có nút gửi lại email vé và nút kiểm tra lại thanh toán.
+3. **Xử lý yêu cầu hỗ trợ.** Nhận, trả lời và đóng yêu cầu của khách. Việc liên quan tới tiền thì chuyển cho Admin. Chi tiết ở phần Yêu cầu hỗ trợ bên dưới.
+4. **Báo hết combo.** Staff bật/tắt combo. Combo bị tắt hiện xám, có chữ "Đã hết" trên app của khách và không chọn được.
+5. **Đồ thất lạc theo ghế.** Staff chọn suất, chọn ghế và mô tả món đồ, hệ thống tự gửi push và email cho người đã đặt ghế đó. Staff không thấy thông tin liên lạc của khách.
+
+### Admin
+
+1. **Quản lý tài khoản Staff.** Tạo tài khoản (hệ thống gửi email để staff tự đặt mật khẩu), khóa và mở lại.
+2. **Xử lý vấn đề thanh toán/hoàn tiền.** Danh sách giao dịch cần kiểm tra (đã có).
+   - **Nút "Chi tiếp"** cho lệnh hoàn đang chờ nạp quỹ. API `resume` đã có sẵn, chỉ thiếu nút trên app.
+3. **Hộp yêu cầu hỗ trợ của Admin.** Gồm các yêu cầu do staff chuyển lên và mọi yêu cầu "Góp ý dịch vụ". Góp ý đi thẳng tới Admin vì có thể là khiếu nại về chính nhân viên đang trực. Có yêu cầu mới thì Admin nhận push.
+   - **Nối yêu cầu với giao dịch của cùng đơn:** Admin xử lý xong giao dịch ở mục 2 thì yêu cầu tự chuyển sang "Đã giải quyết" và khách nhận thông báo.
+4. **Xem đơn hàng.** Dùng lại màn tra cứu của Staff, có thêm chi tiết thanh toán.
+5. **Dashboard thống kê.** Xem theo hôm nay, 7 ngày hoặc 30 ngày:
+   - Doanh thu thực (tiền đã nhận trừ tiền đã hoàn)
+   - Số vé bán và tỉ lệ lấp đầy ghế
+   - Tỉ lệ hoàn vé và tỉ lệ khách không đến
+   - Tỉ lệ đơn có combo
+   - Lượt dùng voucher
+   - Thống kê yêu cầu hỗ trợ theo loại
+6. **Quản lý combo.** Sửa giá (chỉ áp dụng cho đơn mới), đổi ảnh, bật/tắt.
+
+### Yêu cầu hỗ trợ (ticket)
+
+- Mỗi yêu cầu gắn với một đơn hoặc vé, nên staff mở ra là thấy ngay suất chiếu, ghế, trạng thái thanh toán và hoàn tiền.
+- Trạng thái: Mới → Staff nhận → Chờ khách trả lời → Đã giải quyết hoặc Chuyển Admin → Đóng.
+- App chỉ hiện những loại yêu cầu phù hợp với trạng thái hiện tại của vé.
+- Trước khi tạo yêu cầu, app gợi ý khách tự xử lý trước (ví dụ bấm kiểm tra thanh toán). Vẫn chưa được thì mới tạo yêu cầu.
+- Yêu cầu liên quan tới tiền thì staff chuyển cho Admin. Riêng "Góp ý dịch vụ" đi thẳng tới Admin.
+- Khi staff báo nhặt được đồ (đồ thất lạc theo ghế), hệ thống tạo luôn một yêu cầu cho khách, để khách trả lời ngay trong đó.
+
+| Loại yêu cầu | Khi nào khách thấy | Cách xử lý |
+|---|---|---|
+| Hoàn tiền chưa về hoặc bị lỗi | Đơn đã yêu cầu hoàn tiền | Staff xem trạng thái hoàn tiền và từng lần chi để giải thích cho khách. Giao dịch lỗi đã tự vào danh sách của Admin để Admin xử lý |
+| Đã chuyển tiền nhưng chưa có vé | Đơn đang chờ hoặc đã hết hạn thanh toán | Staff bấm kiểm tra lại thanh toán. Nếu khách chuyển lệch tiền hoặc chuyển trễ thì chuyển cho Admin |
+| Chưa nhận email vé | Đơn đã thanh toán | Staff xem email đã gửi mấy lần rồi bấm gửi lại |
+| Không dùng được voucher | Lúc thanh toán | Staff giải thích điều kiện voucher, ví dụ FIRST50 chỉ dành cho tài khoản chưa từng mua vé và mỗi đơn chỉ dùng một voucher |
+| Cần hỗ trợ đặc biệt (xe lăn, người cao tuổi, trẻ nhỏ) | Trước giờ chiếu | Staff biết trước suất và ghế để ra cửa đón khách |
+| Báo mất đồ | Sau giờ chiếu | Staff biết ngay suất và ghế để tìm, rồi đối chiếu với đồ đã nhặt được |
+| Góp ý dịch vụ | Sau giờ chiếu | Đi thẳng tới Admin, vì có thể là khiếu nại về nhân viên. Số liệu tự lên dashboard |
+
+### Quy tắc triển khai
+
+- Staff không chạm tới tiền: không hoàn tiền, không sửa order/payment. Yêu cầu liên quan tiền chuyển Admin và đi qua payment issue/nghĩa vụ hoàn hiện có, không tạo lệnh chi mới.
+- Check-in: cùng một transaction ghi `checked_in_at` và `combo_redeemed_at` (nếu order có combo), lưu nhân viên check-in; không còn bước redeem combo riêng.
+- Database: ngoại lệ có chủ đích cho luật 10 bảng (Plan mục 26, AGENTS mục 6) — thêm tối đa 2 bảng cho yêu cầu hỗ trợ (yêu cầu và tin nhắn của yêu cầu); `tickets` thêm cột lưu nhân viên check-in. Báo hết combo dùng `combos.status` có sẵn; đồ thất lạc tra `order_seats`, không thêm bảng.
+- Đồ thất lạc chỉ báo cho chủ đơn có ghế chưa hoàn trong suất đó; staff không thấy email/SĐT của khách.
+- Push/email dùng FCM và email giao dịch hiện có; `FCM_ENABLED` và `TRANSACTION_EMAIL_ENABLED` mặc định false nên môi trường demo phải bật.
+- Ảnh combo dùng lại pipeline upload ảnh đại diện (tối đa 5 MB, chuyển WebP).
+- Endpoint cho các tính năng mới chốt ở Task38; Plan mục 29.7–29.8 (API) và 30 (màn hình) cập nhật khi triển khai.
+
+### Tiến độ
+
+| Hạng mục | Trạng thái | Phần còn lại / bước tiếp theo |
+| --- | --- | --- |
+| Đặc tả Staff/Admin cuối kỳ | Hoàn thành phần tài liệu | Cả nhóm xác nhận ở Task40 |
+| API, phân quyền và migration (Task38) | Chưa làm | Thiết kế endpoint, thêm bảng yêu cầu hỗ trợ và cột nhân viên check-in |
+| Màn Staff tra cứu vé/đơn (Task39) | Chưa làm | — |
+| Luồng Staff hỗ trợ sự cố (Task43) | Chưa làm | Có thể gộp đồ thất lạc theo ghế |
+| Quét QR check-in, màn yêu cầu hỗ trợ phía khách, báo hết combo, toàn bộ phần Admin | Chưa làm | Chưa có task trong timeline; gán người ở Task40 |
+
+Chỉ sửa tài liệu, không đổi source nên không cần build/deploy.
+
+
 ## Xác nhận công bố v1.9 — 2026-11-07
 
 <!-- EMAIL_VERIFICATION_V19_GITHUB_PUBLICATION_20261107 -->
