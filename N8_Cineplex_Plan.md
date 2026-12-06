@@ -133,6 +133,7 @@ Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (cô
 - Backend bản ghép đạt build, typecheck, Prisma validate, kiểm tra định dạng và 201/201 test. PostgreSQL cô lập UTC áp dụng đủ 12 migration, đạt 34/34 test và giữ dữ liệu mẫu khi nâng cấp từ mỗi nhánh. Android debug có versionCode 16 và trỏ `http://127.0.0.1:5500/api/v1/`, tạo được APK debug lẫn APK kiểm thử, đạt 110/110 unit test và lint có 0 lỗi. Bộ test Python eKYC cần môi trường 3.11 và các phụ thuộc của sidecar. Phần xác minh CCCD vật lý cần thiết bị thực.
 - 35 lượt gọi HTTP local qua ba vai trò xác minh phân quyền, che email, check-in trùng, hỗ trợ, đồ thất lạc, combo, dashboard và khóa phiên Staff. Luồng thanh toán và hoàn tiền dùng transport giả lập trong bộ test PostgreSQL.
 - 14 ca Android đã đạt trên emulator riêng qua hai lượt kiểm thử, gồm vé, checkout, danh mục, CCCD và trạng thái thiếu NFC. Lỗi tìm dấu cảnh báo tài khoản và phim ngoài vùng hiển thị được sửa trong `CccdAccountUiTest`.
+- Android Studio Run dùng `cineplexApiUrl=http://127.0.0.1:5500/api/v1/` trong `N8_Cineplex/local.properties` cho bản debug local. ADB reverse nối cổng 5500 trên emulator với backend v1.15 ở cổng 5502 của máy phát triển. Backend demo trả URL tải APK với cổng 5500, khớp cổng mà Android dùng để xác minh metadata. Sau khi bật hoặc khôi phục emulator, mở khóa người dùng Android và kiểm tra lại đường hầm ADB.
 
 | Hạng mục | Trạng thái | Phần còn lại / bước tiếp theo |
 | --- | --- | --- |
