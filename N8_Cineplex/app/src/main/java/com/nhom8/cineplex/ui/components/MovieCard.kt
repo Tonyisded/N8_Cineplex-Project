@@ -22,6 +22,8 @@ import com.nhom8.cineplex.model.MovieBookingAccess
 import com.nhom8.cineplex.model.classifiedAgeRatings
 import com.nhom8.cineplex.data.ShowtimeDto
 import com.nhom8.cineplex.data.displayCalendarDate
+import com.nhom8.cineplex.data.formatRatingCount
+import com.nhom8.cineplex.data.formatRatingScore
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
 
 private val grayscaleFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
@@ -77,6 +79,24 @@ private fun LockReasonBadge(access: MovieBookingAccess, movieAge: String) {
 }
 
 @Composable
+private fun CompactRatingBadge(movie: Movie, grayedOut: Boolean = false) {
+    val score = movie.ratingScore?.takeIf { it > 0.0 && movie.ratingCount > 0 } ?: return
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (grayedOut) Color(0xFFF3F4F6) else Color(0xFFFFF6E5),
+        border = BorderStroke(1.dp, if (grayedOut) Color(0xFFD1D5DB) else Color(0xFFF3D59B)),
+    ) {
+        Text(
+            "★ ${formatRatingScore(score)} (${formatRatingCount(movie.ratingCount)})",
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            color = if (grayedOut) C.Muted else Color(0xFFB4690E),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
 fun ComingSoonCard(
     movie: Movie,
     open: () -> Unit,
@@ -103,6 +123,7 @@ fun ComingSoonCard(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AgeBadge(movie.age, grayedOut = locked)
+            CompactRatingBadge(movie, grayedOut = locked)
             LockReasonBadge(access, movie.age)
             if (movie.genre.isNotBlank()) Muted(movie.genre)
             Muted(if (release != null) "Khởi chiếu $release" else "Đang cập nhật")
@@ -147,6 +168,7 @@ fun MovieScheduleCard(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AgeBadge(movie.age, grayedOut = locked)
+            CompactRatingBadge(movie, grayedOut = locked)
             LockReasonBadge(access, movie.age)
             if (movie.genre.isNotBlank()) Muted(movie.genre)
             Muted("${movie.minutes} phút")

@@ -27,15 +27,22 @@ import kotlinx.coroutines.launch
 fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
     val scope = rememberCoroutineScope()
     val filtered = if (vm.discover) vm.genreFilteredMovies else vm.filteredMovies
+    var inspectedReviews by remember { mutableStateOf<com.nhom8.cineplex.model.DiscoverMovieItem?>(null) }
+    val selectDiscoverGenre: (String) -> Unit = { genre ->
+        vm.selectGenre(genre)
+        scope.launch { grid.animateScrollToItem(0) }
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding()) {
             LazyColumn(state = grid,modifier = Modifier.weight(1f).testTag("movie-schedules"),contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item(key = "header") {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.SpaceBetween) { CineplexLogo(88.dp); Avatar(vm::account, session = vm.session) }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Muted("Xin chào, ${vm.session?.name.orEmpty()}")
-                            Text("Hôm nay, bạn muốn xem gì?",style = MaterialTheme.typography.headlineMedium)
+                        if (!vm.discover) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Muted("Xin chào, ${vm.session?.name.orEmpty()}")
+                                Text("Hôm nay, bạn muốn xem gì?",style = MaterialTheme.typography.headlineMedium)
+                            }
                         }
                         SearchField(vm.query,{ vm.query = it })
                         if (vm.session?.needsCccdVerification == true) {
@@ -65,12 +72,7 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                             }
                         }
                         if (vm.discover) {
-                            Text("Khám phá theo thể loại",style = MaterialTheme.typography.titleMedium)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),modifier = Modifier.testTag("discover-genres")) {
-                                items(vm.discoverGenres) { genre ->
-                                    FilterChip(selected = vm.selectedGenre == genre,onClick = { vm.selectGenre(genre) },label = { Text(genre) },modifier = Modifier.testTag("discover-genre-${genre.hashCode()}").heightIn(min = 48.dp))
-                                }
-                            }
+                            DiscoverHeader(vm, selectDiscoverGenre)
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                 PrototypeTabs(listOf("Đang chiếu","Sắp chiếu"),if(vm.soon) 1 else 0,{ vm.soon = it == 1 })
@@ -84,37 +86,45 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                 if (!vm.discover) item(key = "banner") {
                     CinemaBanner(browse = { scope.launch { val last = grid.layoutInfo.totalItemsCount - 1; if (last >= 0) grid.animateScrollToItem((if (vm.soon) 2 else 3).coerceAtMost(last)) } })
                 }
-                items(filtered,key = { it.id }) { movie ->
-                    val access = vm.movieBookingAccess(movie)
-                    if (vm.soon || (vm.discover && movie.soon)) ComingSoonCard(movie,{ vm.openMovie(movie) },{ vm.openTrailer(movie) }, access)
-                    else MovieScheduleCard(movie,vm.slotsFor(movie.id),{ vm.openMovie(movie) },{ vm.openTrailer(movie) },vm::showSlot, access)
-                }
-                if (vm.soon || vm.discover) {
-                    if (vm.soonLoading) item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Muted("Đang tải phim…") } }
-                    else if (vm.soonError.isNotBlank()) item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Muted(vm.soonError); ActionButton("Thử lại", { vm.refreshComingSoon() }) } }
-                    else if (filtered.isEmpty()) item {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(if (vm.query.isNotBlank()) "Chưa tìm thấy phim" else "Chưa có phim sắp chiếu",style = MaterialTheme.typography.headlineMedium)
-                            Muted(if (vm.query.isNotBlank()) "Thử tên phim khác." else "Danh sách phim sắp chiếu sẽ được cập nhật khi có lịch khởi chiếu mới.")
-                            if(vm.query.isNotBlank()) ActionButton("Xóa tìm kiếm",{ vm.query = "" },secondary = true)
+                if (vm.discover) {
+                    discoverItems(
+                        vm = vm,
+                        onSelectGenre = selectDiscoverGenre,
+                        onInspectReviews = { inspectedReviews = it },
+                    )
+                } else {
+                    items(filtered,key = { it.id }) { movie ->
+                        val access = vm.movieBookingAccess(movie)
+                        if (vm.soon) ComingSoonCard(movie,{ vm.openMovie(movie) },{ vm.openTrailer(movie) }, access)
+                        else MovieScheduleCard(movie,vm.slotsFor(movie.id),{ vm.openMovie(movie) },{ vm.openTrailer(movie) },vm::showSlot, access)
+                    }
+                    if (vm.soon) {
+                        if (vm.soonLoading) item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Muted("Đang tải phim…") } }
+                        else if (vm.soonError.isNotBlank()) item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Muted(vm.soonError); ActionButton("Thử lại", { vm.refreshComingSoon() }) } }
+                        else if (filtered.isEmpty()) item {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text(if (vm.query.isNotBlank()) "Chưa tìm thấy phim" else "Chưa có phim sắp chiếu",style = MaterialTheme.typography.headlineMedium)
+                                Muted(if (vm.query.isNotBlank()) "Thử tên phim khác." else "Danh sách phim sắp chiếu sẽ được cập nhật khi có lịch khởi chiếu mới.")
+                                if(vm.query.isNotBlank()) ActionButton("Xóa tìm kiếm",{ vm.query = "" },secondary = true)
+                            }
                         }
                     }
-                }
-                else if(vm.catalogLoading) item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Muted("Đang tải phim…") } }
-                else if(vm.catalogError.isNotBlank()) item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Muted(vm.catalogError); ActionButton("Thử lại", { vm.refreshCatalog() }) } }
-                else if(filtered.isEmpty()) item {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        val hasUpcoming = vm.movies.any { vm.slotsFor(it.id,false).isNotEmpty() }
-                        val hasMatchingTime = vm.movies.any { vm.slotsFor(it.id).isNotEmpty() }
-                        val message = when {
-                            !hasUpcoming && vm.catalogDate == vm.todayDate -> "Hôm nay không còn suất chiếu sắp tới."
-                            !hasUpcoming -> "Chưa có lịch chiếu cho ngày ${displayCalendarDate(vm.catalogDate.ifBlank { vm.todayDate })}"
-                            !hasMatchingTime -> "Không có suất trong khung giờ đã chọn."
-                            else -> "Chưa tìm thấy phim"
+                    else if(vm.catalogLoading) item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Muted("Đang tải phim…") } }
+                    else if(vm.catalogError.isNotBlank()) item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Muted(vm.catalogError); ActionButton("Thử lại", { vm.refreshCatalog() }) } }
+                    else if(filtered.isEmpty()) item {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            val hasUpcoming = vm.movies.any { vm.slotsFor(it.id,false).isNotEmpty() }
+                            val hasMatchingTime = vm.movies.any { vm.slotsFor(it.id).isNotEmpty() }
+                            val message = when {
+                                !hasUpcoming && vm.catalogDate == vm.todayDate -> "Hôm nay không còn suất chiếu sắp tới."
+                                !hasUpcoming -> "Chưa có lịch chiếu cho ngày ${displayCalendarDate(vm.catalogDate.ifBlank { vm.todayDate })}"
+                                !hasMatchingTime -> "Không có suất trong khung giờ đã chọn."
+                                else -> "Chưa tìm thấy phim"
+                            }
+                            Text(message,style = MaterialTheme.typography.headlineMedium)
+                            Muted("Thử tên phim khác, khung giờ khác hoặc chọn ngày khác.")
+                            if(vm.query.isNotBlank()) ActionButton("Xóa tìm kiếm",{ vm.query = "" },secondary = true)
                         }
-                        Text(message,style = MaterialTheme.typography.headlineMedium)
-                        Muted("Thử tên phim khác, khung giờ khác hoặc chọn ngày khác.")
-                        if(vm.query.isNotBlank()) ActionButton("Xóa tìm kiếm",{ vm.query = "" },secondary = true)
                     }
                 }
             }
@@ -125,12 +135,19 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                 if(vm.discover) 1 else 0,
                 { vm.openHome(); scope.launch { grid.animateScrollToItem(0) } },
                 vm::account,
-                { vm.openDiscover() },
+                { vm.openDiscover(); scope.launch { grid.animateScrollToItem(0) } },
                 vm::tickets,
                 vm::vouchers,
                 accountAlert = vm.session?.needsCccdVerification == true
             )
         }
+    }
+    inspectedReviews?.let { item ->
+        DiscoverReviewsDialog(
+            item = item,
+            onDismiss = { inspectedReviews = null },
+            onOpenDetail = { vm.openMovie(item.movie) },
+        )
     }
     if (vm.cccdVerifySheet) CccdVerificationSheet(vm)
 }

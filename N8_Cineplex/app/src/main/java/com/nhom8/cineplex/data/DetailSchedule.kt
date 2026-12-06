@@ -6,8 +6,30 @@ import com.nhom8.cineplex.model.Movie
 data class CastMember(val name: String, val role: String, val portrait: Int)
 
 object DetailSchedule {
-    data class SampleFilmMeta(val releaseDate: String?, val rating: String?, val reviewCount: String?, val trailerYoutubeId: String?)
-    fun filmMeta(movie: Movie) = SampleFilmMeta(movie.releaseDate, null, null, movie.trailerYoutubeId)
+    data class SampleFilmMeta(
+        val releaseDate: String?,
+        val rating: String?,
+        val reviewCount: String?,
+        val ratingSource: String?,
+        val trailerYoutubeId: String?,
+    )
+    fun filmMeta(movie: Movie): SampleFilmMeta {
+        val rating = movie.ratingScore?.takeIf { it > 0.0 && movie.ratingCount > 0 }
+            ?.let { "${formatRatingScore(it)}/10" }
+        val reviewCount = when {
+            rating == null -> null
+            movie.verifiedRatingCount > 0 ->
+                "${formatRatingCount(movie.ratingCount)} đánh giá · ${formatRatingCount(movie.verifiedRatingCount)} đã mua vé"
+            else -> "${formatRatingCount(movie.ratingCount)} đánh giá"
+        }
+        return SampleFilmMeta(
+            releaseDate = movie.releaseDate,
+            rating = rating,
+            reviewCount = reviewCount,
+            ratingSource = movie.ratingSource?.takeIf { it.isNotBlank() },
+            trailerYoutubeId = movie.trailerYoutubeId,
+        )
+    }
     val duneCast = listOf(
         CastMember("Timothée Chalamet", "Paul Atreides", R.drawable.detail_timothee),
         CastMember("Zendaya", "Chani", R.drawable.detail_zendaya),
