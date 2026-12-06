@@ -15,6 +15,7 @@ export class FcmService {
     title: string,
     body: string,
     ticketId: string,
+    screen: "TICKET" | "SUPPORT" = "TICKET",
   ): Promise<boolean> {
     if (!this.config.get<boolean>("FCM_ENABLED")) return false;
     try {
@@ -43,11 +44,14 @@ export class FcmService {
             message: {
               token,
               notification: { title, body },
-              data: { ticketId, screen: "TICKET" },
+              data:
+                screen === "TICKET"
+                  ? { ticketId, screen }
+                  : { supportId: ticketId, screen },
               android: {
                 notification: {
                   channel_id: "cineplex_transactions",
-                  tag: `ticket-${ticketId}`,
+                  tag: screen.toLowerCase() + "-" + ticketId,
                 },
               },
             },

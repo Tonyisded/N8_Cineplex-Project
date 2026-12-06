@@ -35,6 +35,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import com.nhom8.cineplex.data.ApiAccountRepository
 import com.nhom8.cineplex.data.ApiSeatRepository
+import com.nhom8.cineplex.data.OperationsRepository
 import kotlinx.coroutines.CancellationException
 import com.nhom8.cineplex.model.Screen
 import com.nhom8.cineplex.ui.CineplexViewModel
@@ -46,16 +47,20 @@ import com.nhom8.cineplex.ui.theme.*
 
 class MainActivity : ComponentActivity() {
     private var pendingTicketId by mutableStateOf<String?>(null)
+    private var pendingSupportId by mutableStateOf<String?>(null)
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         pendingTicketId = com.nhom8.cineplex.data.TicketPush.ticketId(intent.getStringExtra("ticketId") ?: intent.getStringExtra("ticket_id"))
+        pendingSupportId = com.nhom8.cineplex.data.TicketPush.ticketId(intent.getStringExtra("supportId"))
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT))
         val account = ApiAccountRepository(applicationContext)
+        val operations = OperationsRepository(account)
         pendingTicketId = com.nhom8.cineplex.data.TicketPush.ticketId(intent.getStringExtra("ticketId") ?: intent.getStringExtra("ticket_id"))
+        pendingSupportId = com.nhom8.cineplex.data.TicketPush.ticketId(intent.getStringExtra("supportId"))
         lifecycle.addObserver(LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) com.nhom8.cineplex.data.TicketPush.sync(applicationContext, account)
         })
@@ -88,6 +93,8 @@ class MainActivity : ComponentActivity() {
                 transactions.bindUser(vm.session?.id)
                 if (vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER) {
                     pendingTicketId?.let { id -> transactions.closePayment(); vm.tickets(); transactions.openTicket(id); pendingTicketId = null }
+                }
+                if (vm.session?.role in listOf(com.nhom8.cineplex.model.Role.CUSTOMER, com.nhom8.cineplex.model.Role.ADMIN)) {
                     if (com.nhom8.cineplex.data.TicketPush.initialize(applicationContext)) {
                         val prefs = getSharedPreferences("ticket-notifications", MODE_PRIVATE)
                         if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("permission-requested", false)) {
@@ -97,15 +104,36 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            CineplexMockTheme { com.nhom8.cineplex.ui.screens.AppUpdateGate(appVersion) { CineplexApp(vm, seats, commerce) } }
+            CineplexMockTheme {
+                AppUpdateGate(appVersion) {
+                    CineplexApp(vm, seats, commerce, operations, pendingSupportId) { pendingSupportId = null }
+                }
+            }
         }
     }
 }
 @Composable
-fun CineplexApp(vm: CineplexViewModel, seats: SeatSelectionViewModel = remember { SeatSelectionViewModel() }, commerce: CommerceState = remember { CommerceState() }) {
+fun CineplexApp(
+    vm: CineplexViewModel,
+    seats: SeatSelectionViewModel = remember { SeatSelectionViewModel() },
+    commerce: CommerceState = remember { CommerceState() },
+    operations: OperationsRepository? = null,
+    supportId: String? = null,
+    onSupportOpened: () -> Unit = {},
+) {
     // Keep movie filters/scroll across profile navigation; tokens are handled by the repository.
     val grid = rememberLazyListState()
     val signedIn = vm.session != null
+    var customerSupport by remember(vm.session?.id) { mutableStateOf<SupportEntry?>(null) }
+    val onSupport: ((String?) -> Unit)? = if (operations == null) null else { orderId ->
+        customerSupport = SupportEntry(orderId = orderId)
+    }
+    LaunchedEffect(supportId, vm.session?.id) {
+        if (supportId != null && vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER) {
+            customerSupport = SupportEntry(threadId = supportId)
+            onSupportOpened()
+        }
+    }
     LaunchedEffect(vm.session?.id) { commerce.live?.transactions?.bindUser(vm.session?.id); if(!signedIn) { grid.scrollToItem(0); commerce.clear(); commerce.live?.transactions?.clear() } }
     fun seatBack() {
         if (seats.selected.isNotEmpty() || seats.pending != null || seats.confirming) seats.requestLeave()
@@ -179,17 +207,24 @@ fun CineplexApp(vm: CineplexViewModel, seats: SeatSelectionViewModel = remember 
                         Screen.DETAIL -> vm.movie?.let { selected -> savedScreens.SaveableStateProvider("detail-${selected.id}") { DetailExperienceScreen(vm,selected) } }
                         Screen.SHOWTIMES -> vm.movie?.let { selected -> savedScreens.SaveableStateProvider("showtimes-${selected.id}") { DetailShowtimesScreen(vm,selected) } }
                         Screen.SEAT_SUMMARY -> vm.movie?.let { selected -> savedScreens.SaveableStateProvider("seat-${vm.selectedShowtime?.id}") { SeatSelectionScreen(vm,seats,selected,::seatBack) } }
-                        Screen.SEAT_HANDOFF -> vm.movie?.let { selected -> SeatHandoffScreen(vm,seats,selected,commerce) }
-                        Screen.ADMIN -> AdminScreen(vm, commerce.live?.transactions)
-                        Screen.STAFF_HOME -> StaffScreen(vm)
+                        Screen.SEAT_HANDOFF -> vm.movie?.let { selected -> SeatHandoffScreen(vm,seats,selected,commerce,onSupport) }
+                        Screen.ADMIN -> if (operations == null) AdminScreen(vm, commerce.live?.transactions)
+                            else OperationsHome(vm, operations, commerce.live?.transactions, supportId, onSupportOpened)
+                        Screen.STAFF_HOME -> if (operations == null) StaffScreen(vm)
+                            else OperationsHome(vm, operations, commerce.live?.transactions)
                         Screen.PROFILE -> ProfileScreen(vm)
                         Screen.VOUCHERS -> VoucherWalletScreen(commerce,vm::back,vm)
-                        Screen.TICKETS -> TicketsScreen(vm,commerce.live?.transactions)
+                        Screen.TICKETS -> TicketsScreen(vm,commerce.live?.transactions,onSupport)
                     }
                 }
                 vm.notice?.let { CineplexDialog(it,vm::dismissNotice,vm::logout) }
                 vm.dialog?.let { AccountFormDialog(vm, it) }
                 vm.trailer?.let { TrailerDialog(it, vm::closeTrailer) }
+                val support = customerSupport
+                if (support != null && operations != null && vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER)
+                    CustomerSupportDialog(operations, commerce.live?.transactions?.orders.orEmpty(), support) {
+                        customerSupport = null
+                    }
             }
         }
     }

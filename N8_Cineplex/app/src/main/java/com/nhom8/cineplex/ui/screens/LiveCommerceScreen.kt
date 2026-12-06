@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -26,6 +28,10 @@ import coil3.compose.AsyncImage
 import com.nhom8.cineplex.R
 import com.nhom8.cineplex.data.ServerCombo
 import com.nhom8.cineplex.ui.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -42,12 +48,21 @@ private fun comboPicture(item: ServerCombo) = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, state: LiveCommerceState) {
+fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, state: LiveCommerceState, onSupport: ((String?) -> Unit)? = null) {
     LaunchedEffect(seats.order?.id) { state.bind(seats.order) }
     LaunchedEffect(seats.order?.status) { state.wallet() }
-    state.transactions?.takeIf { it.paymentOrderId != null }?.let { PaymentScreen(vm, it, if (seats.held) seats.secondsLeft else null); return }
+    state.transactions?.takeIf { it.paymentOrderId != null }?.let { PaymentScreen(vm, it, if (seats.held) seats.secondsLeft else null, onSupport); return }
     val active = seats.held && seats.secondsLeft > 0 && seats.online
     val choosing = state.step == LiveCommerceStep.COMBOS
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(state, lifecycle, choosing, active) {
+        if (choosing && active) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(15_000)
+                state.refreshCombos()
+            }
+        }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler(!choosing) { state.backToCombos() }
     Scaffold(
@@ -127,6 +142,9 @@ fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, sta
                 TextButton({ state.select(null) }, enabled = state.selected != null && !state.busy && !state.unknown) { Text("Bỏ bắp nước đã chọn") }
             } else {
                 Text("Kiểm tra trước khi xác nhận", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                if (onSupport != null) seats.order?.id?.let { id ->
+                    TextButton({ onSupport(id) }) { Text("Hỗ trợ thanh toán và voucher") }
+                }
                 CheckoutCard {
                     Text("Đơn vé của bạn", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("Ghế ${seats.order?.seats?.joinToString { it.seatCode }.orEmpty()}", color = commerceMuted)
@@ -172,19 +190,20 @@ private fun ComboProductCard(item: ServerCombo, count: Int, enabled: Boolean, de
     val picture = painterResource(comboPicture(item))
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("combo-card-${item.id}"),
-        color = Color.White, shape = RoundedCornerShape(20.dp),
+        color = if (available) Color.White else Color(0xFFF0EFF0), shape = RoundedCornerShape(20.dp),
         border = BorderStroke(if (count > 0) 1.5.dp else 1.dp, if (count > 0) commerceAccent else Color(0xFFE9E4E6))
     ) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
                 model = item.imageUrl, placeholder = picture, error = picture, fallback = picture,
                 contentDescription = "Ảnh minh hoạ ${item.name}", contentScale = ContentScale.Crop,
+                colorFilter = if (available) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
                 modifier = Modifier.size(104.dp).clip(RoundedCornerShape(14.dp)).testTag("combo-image-${item.id}")
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(item.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(vnd(item.price.toLong()), fontWeight = FontWeight.Bold, color = commerceAccent, fontSize = 19.sp)
-                if (!available) Text("Tạm hết hàng", color = commerceMuted, fontSize = 12.sp)
+                if (!available) Text("Đã hết", color = commerceMuted, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedIconButton(
                         onClick = decrease, enabled = enabled && count > 0,

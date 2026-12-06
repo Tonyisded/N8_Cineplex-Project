@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.dp
 import com.nhom8.cineplex.ui.CineplexViewModel
 import com.nhom8.cineplex.ui.components.*
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.testTag
+import java.util.UUID
 
 @Composable
 fun AdminScreen(vm: CineplexViewModel, payments: TicketsState? = null) {
@@ -49,11 +52,16 @@ fun PaymentIssuesPanel(state: TicketsState) {
     var selected by remember { mutableStateOf<PaymentIssue?>(null) }
     var note by remember { mutableStateOf("") }
     var bankRefunded by remember { mutableStateOf(false) }
+    var resume by remember { mutableStateOf<PaymentIssue?>(null) }
+    var resumeNote by rememberSaveable { mutableStateOf("") }
+    val resumeId = rememberSaveable(resume?.id, resumeNote) { UUID.randomUUID().toString() }
+    LaunchedEffect(state.issueNotice) { if (state.issueNotice.isNotEmpty()) resume = null }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Vấn đề thanh toán / hoàn tiền", style = MaterialTheme.typography.titleLarge)
         TextButton(state::loadIssues, enabled = !state.busy) { Text("Tải lại giao dịch cần kiểm tra") }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.error.isNotBlank()) Text(state.error, color = C.Error)
+        if (state.issueNotice.isNotBlank()) Text(state.issueNotice, color = C.Primary)
         if (!state.busy && state.error.isBlank() && state.issues.isEmpty()) Text("Không có vấn đề thanh toán đang chờ xử lý.")
         state.issues.forEach { issue ->
             OutlinedCard(Modifier.fillMaxWidth()) {
@@ -63,9 +71,29 @@ fun PaymentIssuesPanel(state: TicketsState) {
                     Text("Đơn: ${issue.orderId ?: "Chưa xác định"}")
                     Text("Trạng thái: ${issue.operationState}")
                     TextButton({ selected = issue; note = ""; bankRefunded = issue.kind == "REFUND" }, enabled = !state.busy) { Text("Xem và ghi nhận xử lý") }
+                    if (issue.resumable) OutlinedButton({ resume = issue; resumeNote = "" }, enabled = !state.busy) { Text("Chi tiếp") }
                 }
             }
         }
+    }
+    resume?.let { issue ->
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) resume = null },
+            title = { Text("Chi tiếp lệnh hoàn đã có?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Chỉ xác nhận sau khi đã bổ sung quỹ cho khoản " + issue.amount + "đ.")
+                    OutlinedTextField(resumeNote, { resumeNote = it.take(1000) }, modifier = Modifier.testTag("resume-funds-note"), label = { Text("Ghi chú xác nhận nạp quỹ") }, minLines = 2, enabled = !state.busy)
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (state.error.isNotBlank()) Text(state.error, color = C.Error)
+                }
+            },
+            confirmButton = {
+                TextButton({ state.resumeIssue(issue, resumeId, resumeNote) },
+                    enabled = !state.busy && resumeNote.trim().length >= 8) { Text("Xác nhận chi tiếp") }
+            },
+            dismissButton = { TextButton({ resume = null }, enabled = !state.busy) { Text("Hủy") } },
+        )
     }
     selected?.let { issue ->
         AlertDialog(onDismissRequest = { selected = null }, title = { Text("Xử lý vấn đề thanh toán") },

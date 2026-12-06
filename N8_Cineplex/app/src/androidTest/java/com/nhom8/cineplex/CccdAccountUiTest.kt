@@ -35,13 +35,19 @@ class CccdAccountUiTest {
 
         // Login as unverified legacy customer
         compose.runOnUiThread { vm.update(AuthForm(email = "legacy@cineplex.test", password = "123456")); vm.submit() }
-        compose.waitUntil(10_000) { vm.screen == Screen.HOME && vm.movies.isNotEmpty() }
+        compose.waitUntil(10_000) { vm.screen == Screen.HOME && vm.filteredMovies.size == 2 }
 
         // Home banner + red alert dot on Account tab + T18 locked while P unlocked
         compose.onNodeWithTag("home-cccd-banner").assertExists()
-        compose.onNodeWithTag("nav-account-alert").assertExists()
-        compose.onNodeWithTag("movie-locked-${pMovie.id}").assertDoesNotExist()
-        compose.onNodeWithTag("movie-locked-${t18Movie.id}").assertExists()
+        compose.onNodeWithTag("nav-account-alert", useUnmergedTree = true).assertExists()
+        val movieList = compose.onNodeWithTag("movie-schedules")
+        val lockBadge = hasText("Cần xác thực CCCD")
+        movieList.performScrollToKey(pMovie.id)
+        compose.onNodeWithText(pMovie.name).assertExists()
+        compose.onNode(lockBadge and hasAnyAncestor(hasTestTag("movie-${pMovie.id}"))).assertDoesNotExist()
+        movieList.performScrollToKey(t18Movie.id)
+        val restrictedCard = hasTestTag("movie-locked-${t18Movie.id}") or hasTestTag("movie-${t18Movie.id}")
+        compose.onNode(lockBadge and hasAnyAncestor(restrictedCard)).assertExists()
 
         // Navigate to Profile -> red-bordered alert card is visible, no DOB/Age yet
         compose.runOnUiThread { vm.account() }
@@ -58,7 +64,7 @@ class CccdAccountUiTest {
 
         // Red card disappears; Ngày sinh & Độ tuổi appear!
         compose.onNodeWithTag("profile-cccd-alert").assertDoesNotExist()
-        compose.onNodeWithTag("nav-account-alert").assertDoesNotExist()
+        compose.onNodeWithTag("nav-account-alert", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("profile-birth-date").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("06/12/2008").assertExists()
         compose.onNodeWithTag("profile-age").performScrollTo().assertIsDisplayed()
