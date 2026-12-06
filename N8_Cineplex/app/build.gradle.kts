@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     id("org.jetbrains.kotlin.plugin.serialization") version "2.2.10"
 }
+
+val localDebugApiUrl = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+    .asText
+    .map { contents ->
+        val properties = Properties().apply { load(contents.reader()) }
+        properties.getProperty("cineplexApiUrl", "").trim()
+    }
+    .filter(String::isNotEmpty)
 
 android {
     namespace = "com.nhom8.cineplex"
@@ -23,7 +33,10 @@ android {
         buildConfigField("String", "FIREBASE_SENDER_ID", "\"${providers.gradleProperty("firebaseSenderId").getOrElse("")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("cineplexApiUrl").getOrElse("https://18.143.100.43/api/v1/")}\"")
+        val debugApiUrl = providers.gradleProperty("cineplexApiUrl")
+            .orElse(localDebugApiUrl)
+            .getOrElse("https://18.143.100.43/api/v1/")
+        buildConfigField("String", "API_BASE_URL", "\"$debugApiUrl\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${providers.gradleProperty("googleWebClientId").getOrElse("")}\"")
     }
 

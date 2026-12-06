@@ -48,6 +48,7 @@ type Claims = {
   purpose: Purpose;
   state?: string;
   newEmail?: string;
+  staffVersion?: number;
 };
 @Injectable()
 export class AuthService {
@@ -71,7 +72,14 @@ export class AuthService {
   }
   private sign(u: User, purpose: Purpose, extras: object = {}) {
     return this.jwt.sign(
-      { sub: u.id, purpose, ...extras },
+      {
+        sub: u.id,
+        purpose,
+        ...(purpose === "access" && u.role === "STAFF"
+          ? { staffVersion: u.staffSessionVersion }
+          : {}),
+        ...extras,
+      },
       {
         secret: this.secret(purpose),
         algorithm: "HS256",
@@ -118,6 +126,7 @@ export class AuthService {
           u.passwordHash,
           u.googleId,
           u.emailVerifiedAt?.toISOString() ?? null,
+          ...(u.role === "STAFF" ? [u.staffSessionVersion ?? 0] : []),
         ]),
       )
       .digest("hex");
@@ -130,6 +139,9 @@ export class AuthService {
       googleId: u.googleId,
       emailVerifiedAt: u.emailVerifiedAt,
       isActive: true,
+      ...(u.role === "STAFF"
+        ? { staffSessionVersion: u.staffSessionVersion }
+        : {}),
     };
   }
   private async active(id: string) {
@@ -152,7 +164,15 @@ export class AuthService {
       });
   }
   async authenticate(token: string) {
-    const u = await this.active(this.decode(token, "access").sub);
+    const claims = this.decode(token, "access");
+    const u = await this.active(claims.sub);
+    if (
+      u.role === "STAFF" &&
+      (claims.staffVersion ?? 0) !== (u.staffSessionVersion ?? 0)
+    )
+      throw new UnauthorizedException(
+        failure("SESSION_REVOKED", "Phiên đã kết thúc."),
+      );
     this.verifiedCustomer(u);
     return u;
   }
@@ -444,12 +464,19 @@ export class AuthService {
   }
   async resend(email: string, reset = false) {
     const u = await this.db.user.findUnique({ where: { email } });
-    if (u?.isActive && (reset ? !!u.passwordHash : !u.emailVerifiedAt))
+    if (
+      u?.isActive &&
+      (reset ? !!u.passwordHash || u.role === "STAFF" : !u.emailVerifiedAt)
+    )
       await this.email(u, reset ? "reset" : "verify");
     return {
       message:
         "Nếu tài khoản phù hợp, hệ thống sẽ gửi thư. Hãy kiểm tra hộp thư và thư rác.",
     };
+  }
+  async inviteStaff(u: User) {
+    if (!u.isActive || u.role !== "STAFF" || u.passwordHash) return false;
+    return this.email(u, "reset");
   }
   private async emailUser(
     token: string,
@@ -512,7 +539,7 @@ export class AuthService {
   }
   async reset(token: string, password: string) {
     const { u } = await this.emailUser(token, "reset");
-    if (!u.passwordHash)
+    if (!u.passwordHash && u.role !== "STAFF")
       throw new ForbiddenException(
         failure(
           "GOOGLE_ONLY",
@@ -524,6 +551,12 @@ export class AuthService {
       data: {
         passwordHash: await argon2.hash(password),
         refreshTokenHash: null,
+        ...(u.role === "STAFF"
+          ? {
+              emailVerifiedAt: u.emailVerifiedAt ?? new Date(),
+              staffSessionVersion: { increment: 1 },
+            }
+          : {}),
       },
     });
     if (!r.count)

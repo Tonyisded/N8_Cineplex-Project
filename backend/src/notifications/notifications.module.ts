@@ -8,5 +8,6 @@ import { FcmController } from "./fcm.controller.js";
   imports: [AuthModule, PrismaModule],
   providers: [NotificationsService, FcmService],
   controllers: [FcmController],
+  exports: [NotificationsService, FcmService],
 })
 export class NotificationsModule {}

@@ -1,5 +1,6 @@
 import { AppReleaseController } from "./app-release.js";
 import { PaymentsModule } from "./payments/payments.module.js";
+import { OperationsModule } from "./operations/operations.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
@@ -25,6 +26,7 @@ import { BookingModule } from "./booking/booking.module.js";
     BookingModule,
     PaymentsModule,
     NotificationsModule,
+    OperationsModule,
     ThrottlerModule.forRoot([{ name: "default", ttl: 60000, limit: 120 }]),
   ],
   controllers: [HealthController, AppReleaseController],

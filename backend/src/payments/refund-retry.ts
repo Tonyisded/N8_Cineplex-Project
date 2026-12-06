@@ -13,6 +13,7 @@ export type RefundRetry = {
   resumeRequestId?: string;
   resumeRequests?: { id: string; hash: string }[];
   sendAttempts?: number;
+  sendHistory?: { attempt: number; sentAt: string; status: string }[];
   reconcileOnly?: boolean;
   firstError?: RefundErrorEvent;
   lastError?: RefundErrorEvent;

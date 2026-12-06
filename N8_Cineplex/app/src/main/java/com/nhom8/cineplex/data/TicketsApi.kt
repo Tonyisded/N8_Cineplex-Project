@@ -43,12 +43,14 @@ import java.util.concurrent.TimeUnit
 
 @Serializable data class PaymentIssue(val id: String, val status: String, val operationState: String, val amount: String,
     val kind: String, val orderId: String? = null, val accountMasked: String? = null, val reason: String? = null,
-    val providerTransactionId: String? = null, val providerObjectId: String? = null)
+    val providerTransactionId: String? = null, val providerObjectId: String? = null, val resumable: Boolean = false)
 @Serializable data class PaymentIssuesResponse(val items: List<PaymentIssue>)
 @Serializable data class ResolveIssueBody(val action: String, val note: String)
+@Serializable data class ResumeRefundBody(val requestId: String, val note: String, val reason: String)
 interface TicketsBackend {
     suspend fun issues(): List<PaymentIssue> = throw ApiFailure("UNAVAILABLE", "Không có kết nối quản trị.")
     suspend fun resolveIssue(id: String, action: String, note: String) { throw ApiFailure("UNAVAILABLE", "Không có kết nối quản trị.") }
+    suspend fun resumeIssue(id: String, requestId: String, note: String) { throw ApiFailure("UNAVAILABLE", "Không có kết nối quản trị.") }
     suspend fun orders(): List<CustomerOrder>
     suspend fun tickets(): List<ServerTicket>
     suspend fun ticket(id: String): ServerTicket
@@ -61,6 +63,7 @@ interface TicketsBackend {
 private interface TicketsApi {
     @GET("admin/payment-issues") suspend fun issues(@Header("Authorization") auth: String): PaymentIssuesResponse
     @POST("admin/payment-issues/{id}/resolve") suspend fun resolveIssue(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: ResolveIssueBody): Unit
+    @POST("admin/payment-issues/{id}/resume") suspend fun resumeIssue(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: ResumeRefundBody): Unit
     @GET("orders") suspend fun orders(@Header("Authorization") auth: String): OrderListResponse
     @GET("tickets") suspend fun tickets(@Header("Authorization") auth: String, @Query("cursor") cursor: String? = null): TicketListResponse
     @GET("tickets/{id}") suspend fun ticket(@Header("Authorization") auth: String, @Path("id") id: String): TicketResponse
@@ -77,6 +80,9 @@ class ApiTicketsRepository(private val account: ApiAccountRepository): TicketsBa
         .build().create(TicketsApi::class.java)
     override suspend fun issues() = account.withAuthorization { api.issues(it).items }
     override suspend fun resolveIssue(id: String, action: String, note: String) { account.withAuthorization { api.resolveIssue(it, id, ResolveIssueBody(action, note)) } }
+    override suspend fun resumeIssue(id: String, requestId: String, note: String) {
+        account.withAuthorization { api.resumeIssue(it, id, ResumeRefundBody(requestId, note, "FUNDS_ADDED")) }
+    }
     override suspend fun orders() = account.withAuthorization { api.orders(it).items }
     override suspend fun tickets(): List<ServerTicket> = account.withAuthorization { auth ->
         val items = mutableListOf<ServerTicket>()

@@ -1,4 +1,9 @@
-import { Injectable, Logger } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Interval } from "@nestjs/schedule";
 import QRCode from "qrcode";
@@ -117,6 +122,84 @@ export class NotificationsService {
   private get pushEnabled() {
     return this.config.get<boolean>("FCM_ENABLED") === true;
   }
+  async resendTicket(id: string) {
+    if (!this.emailEnabled)
+      throw new ServiceUnavailableException("Gửi email vé chưa được bật.");
+    const now = new Date();
+    const leaseUntil = new Date(now.getTime() + 120000);
+    const lease = await this.prisma.ticket.updateMany({
+      where: {
+        id,
+        order: { status: "PAID", user: { emailVerifiedAt: { not: null } } },
+        status: { in: ["VALID", "USED"] },
+        AND: [
+          {
+            OR: [{ emailLeaseUntil: null }, { emailLeaseUntil: { lte: now } }],
+          },
+          {
+            OR: [
+              { emailSentAt: null },
+              { emailSentAt: { lte: new Date(now.getTime() - 60000) } },
+            ],
+          },
+        ],
+      },
+      data: { emailLeaseUntil: leaseUntil },
+    });
+    if (!lease.count)
+      throw new ConflictException(
+        "Vé không thể gửi lại hoặc vừa được gửi. Hãy thử sau.",
+      );
+    try {
+      const ticket = await this.prisma.ticket.findUniqueOrThrow({
+        where: { id },
+        include: { order: { include: { user: true } } },
+      });
+      if (
+        ticket.order.status !== "PAID" ||
+        !["VALID", "USED"].includes(ticket.status) ||
+        !ticket.order.user.emailVerifiedAt
+      )
+        throw new ConflictException("Vé hoặc tài khoản đã thay đổi.");
+      const qr = await QRCode.toBuffer(
+        ticketQrPayload(id, this.config.getOrThrow<string>("TICKET_QR_SECRET")),
+        { type: "png", width: 480, margin: 4, errorCorrectionLevel: "M" },
+      );
+      const email = ticket.order.user.email;
+      const snapshot = {
+        ...(ticket.snapshot as unknown as TicketSnapshot),
+        email,
+      };
+      const message = purchaseEmail(
+        snapshot,
+        qr,
+        ticket.status === "VALID" && ticket.expiresAt > new Date(),
+      );
+      const sent = await this.mail.sendTransaction(email, {
+        ...message,
+        messageId:
+          "<ticket-" +
+          id +
+          "-resend-" +
+          (ticket.emailSentCount + 1) +
+          "@n8-cineplex.local>",
+      });
+      if (!sent)
+        throw new ServiceUnavailableException(
+          "Chưa gửi được email. Hãy thử lại.",
+        );
+      await this.prisma.ticket.update({
+        where: { id },
+        data: { emailSentAt: new Date(), emailSentCount: { increment: 1 } },
+      });
+      return { sent: true };
+    } finally {
+      await this.prisma.ticket.updateMany({
+        where: { id, emailLeaseUntil: leaseUntil },
+        data: { emailLeaseUntil: null },
+      });
+    }
+  }
   private async ticket(id: string) {
     const now = new Date();
     const lease = await this.prisma.ticket.updateMany({
@@ -153,7 +236,7 @@ export class NotificationsService {
         if (sent)
           await this.prisma.ticket.update({
             where: { id },
-            data: { emailSentAt: new Date() },
+            data: { emailSentAt: new Date(), emailSentCount: { increment: 1 } },
           });
         else failed = true;
       }

@@ -128,6 +128,21 @@ Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (cô
 
 ### Tiến độ
 
+#### Triển khai local của Đào Mạnh Nhân — 2026-12-06
+
+- **Đang kiểm thử** trên nhánh `feat/manh-nhan-staff-admin` từ `23e7d47`. Phạm vi và API cập nhật trong Plan mục 29–30. Hạn chế sửa các luồng Customer ở điểm mở hỗ trợ và trạng thái combo.
+- Check-in ghi người quét và giao combo trong cùng transaction. Trình duyệt yêu cầu hỗ trợ phân quyền theo chủ đơn và hàng đợi. Staff chuyển yêu cầu tài chính qua giao dịch đã có. API Admin giữ điều kiện chống chi trùng và bảo vệ lệnh chưa rõ kết quả.
+- Hai bảng hỗ trợ và cột bổ sung nằm trong migration mới. Giữ snapshot tài chính cũ và ghi thêm lịch sử lần chi mới. Kiểm thử PostgreSQL trên DB localhost dùng một lần. Dùng provider, FCM và email giả lập trong test. Phần VPS vẫn chờ phê duyệt riêng.
+- Xác minh local ngày 06/12. Backend build/typecheck/Prisma/format đạt, 183/183 test đạt. Migration và 34/34 test PostgreSQL cô lập UTC đạt, gồm hai nhân viên quét cùng vé và hồi quy thanh toán. Android build APK debug và kiểm thử đạt, 98/98 unit, lint 0 lỗi.
+- Emulator riêng đạt 10/10 ca vé và checkout. So với `origin/main` tại `2d9d519`, 7 file dùng chung có 0 xung đột đoạn. Bản sao tương thích CCCD v1.11 đạt backend build/typecheck và 190/190 test. GitNexus 1.6.12 chạy phân tích đồ thị với FTS bị tắt, đánh dấu rủi ro Critical tổng hợp tại các luồng dùng chung. Rà riêng xác thực, check-in, lệnh hoàn và thông báo. Nhánh local giữ base `23e7d47`.
+- Lần đồng bộ tiếp theo hợp nhất `origin/main` tại `a555ce5` vào nhánh Staff/Admin theo phê duyệt của Nhân. Backup `backup/manh-nhan-staff-admin-before-a555ce5` trỏ về `2a1d221`. Git tự hợp nhất 7 file dùng chung. Bản ghép nhận CCCD/eKYC v1.11–v1.14 và Khám phá, điểm đánh giá, bình luận MoMo v1.15.
+- Bản ghép đạt backend build, typecheck, Prisma validate, kiểm tra định dạng và 201/201 test. PostgreSQL cô lập UTC áp dụng đủ 12 migration, đạt 34/34 test và giữ dữ liệu mẫu khi nâng cấp từ mỗi nhánh. Android tạo được APK debug và APK kiểm thử trỏ API local, đạt 110/110 unit test và lint có 0 lỗi. Bộ test Python eKYC cần môi trường 3.11 với các phụ thuộc từ `ekyc-face/requirements.txt`.
+- 35 lượt gọi HTTP local qua ba vai trò xác minh phân quyền, che email, check-in trùng, hỗ trợ, đồ thất lạc, combo, dashboard và khóa phiên Staff. GitNexus đánh dấu phạm vi thay đổi Critical trên 279 luồng. Phân tích đồ thị hoàn tất với FTS tắt.
+- 14 ca Android đã đạt trên emulator riêng qua hai lượt kiểm thử, gồm vé, checkout, danh mục, CCCD và trạng thái thiếu NFC. Test CCCD cuộn tới từng phim và tra dấu cảnh báo trong cây ngữ nghĩa phù hợp với Compose.
+- Sau khi đồng bộ v1.15, ADB ghi nhận `Medium_Phone` ở `RUNNING_LOCKED`. Package versionCode 16 đã cài và manifest hợp nhất có launcher `MainActivity`. Android chỉ tìm thấy activity khi truy vấn gồm cả thành phần cần mở khóa. Mở khóa emulator sau boot để Android Studio Run có thể khởi chạy app.
+- Bản debug đọc `cineplexApiUrl` từ `local.properties` khi lệnh Gradle chưa cung cấp `-PcineplexApiUrl`. `local.properties` nằm ngoài Git. Môi trường demo dùng `http://127.0.0.1:5500/api/v1/` trên emulator và ADB reverse `tcp:5500 tcp:5502` tới backend v1.15 local. URL tải APK trong metadata demo dùng cổng 5500 khớp với URL phía Android. Kiểm tra lại 201 test backend, 34 test PostgreSQL và 35 lượt gọi HTTP đều đạt.
+- APK debug và APK kiểm thử build được từ bản sao source khớp thư mục dự án. Android đạt 110/110 unit test và lint có 0 lỗi. `N8_Staff_Test` mở được `MainActivity`, đăng nhập Staff và tra cứu vé qua PostgreSQL local. `Medium_Phone` nhận bản cài cập nhật và giữ dữ liệu ứng dụng. Chạy app ở máy này cần mở khóa emulator.
+
 | Hạng mục | Trạng thái | Phần còn lại / bước tiếp theo |
 | --- | --- | --- |
 | Đặc tả Staff/Admin cuối kỳ | Hoàn thành phần tài liệu | Cả nhóm xác nhận ở Task40 |

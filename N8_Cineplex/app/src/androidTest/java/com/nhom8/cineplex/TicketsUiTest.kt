@@ -30,6 +30,32 @@ class TicketsUiTest {
         override suspend fun checkPayment(id: String) = payment(id)
         override suspend fun refund(id: String) = ServerRefund("refund", "PENDING", "PROCESSING", "50001", "MB ••••1234")
     }
+    @Test fun adminResumeRequiresConfirmationAndAnEligibleRefund() {
+        val approvals = mutableListOf<Triple<String, String, String>>()
+        val state = TicketsState(object : Backend() {
+            override suspend fun issues() = listOf(
+                PaymentIssue("funds", "NEEDS_ADMIN", "NEEDS_REVIEW", "50001", "REFUND", resumable = true),
+                PaymentIssue("uncertain", "NEEDS_ADMIN", "UNKNOWN", "70001", "REFUND"),
+            )
+            override suspend fun resumeIssue(id: String, requestId: String, note: String) {
+                approvals += Triple(id, requestId, note)
+            }
+        })
+        compose.setContent { CineplexMockTheme { PaymentIssuesPanel(state) } }
+        compose.waitUntil(5000) { state.issues.size == 2 }
+        compose.onAllNodesWithText("Chi tiếp").assertCountEquals(1)
+        compose.onNodeWithText("Chi tiếp").performClick()
+        compose.onNodeWithText("Xác nhận chi tiếp").assertIsNotEnabled()
+        compose.onNodeWithTag("resume-funds-note").performTextInput("Funds added for fixture")
+        compose.onNodeWithText("Xác nhận chi tiếp").performClick()
+        compose.waitUntil(5000) { state.issueNotice.isNotEmpty() }
+        compose.runOnIdle {
+            assertEquals(1, approvals.size)
+            assertEquals("funds", approvals.single().first)
+            assertNotNull(java.util.UUID.fromString(approvals.single().second))
+        }
+        compose.onNodeWithText("Chi tiếp").assertDoesNotExist()
+    }
     @Test fun ticketDetailHasClearBackWithoutServerNote() {
         val state = TicketsState(object: Backend() { override suspend fun ticket(id: String) = fixtureTicket("REFUNDED") })
         compose.setContent { CineplexMockTheme { TicketsScreen(CineplexViewModel(), state) } }
