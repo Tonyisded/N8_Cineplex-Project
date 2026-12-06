@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../app.module.js";
 import { CrawlerImportService } from "./crawler-import.service.js";
+import { ReviewsImportService } from "./reviews-import.service.js";
 import { businessDate, dateWindow } from "./normalize.js";
 
 let app:
@@ -9,7 +10,8 @@ let app:
 try {
   const argument = process.argv[2];
   const comingSoon = argument === "--coming-soon";
-  if (!comingSoon && argument !== undefined) {
+  const reviewsOnly = argument === "--reviews";
+  if (!comingSoon && !reviewsOnly && argument !== undefined) {
     dateWindow(argument);
     if (argument < businessDate())
       throw new Error("Cannot crawl a past business date");
@@ -19,12 +21,13 @@ try {
   app = await NestFactory.createApplicationContext(AppModule, {
     abortOnError: false,
   });
-  const crawler = app.get(CrawlerImportService);
-  const result = comingSoon
-    ? await crawler.runComingSoon()
-    : argument === undefined
-      ? await crawler.runUpcoming()
-      : await crawler.run(argument);
+  const result = reviewsOnly
+    ? await app.get(ReviewsImportService).run()
+    : comingSoon
+      ? await app.get(CrawlerImportService).runComingSoon()
+      : argument === undefined
+        ? await app.get(CrawlerImportService).runUpcoming()
+        : await app.get(CrawlerImportService).run(argument);
   process.stdout.write(`${JSON.stringify(result)}\n`);
   if (result.event.status !== "SUCCESS") process.exitCode = 2;
 } catch (error) {

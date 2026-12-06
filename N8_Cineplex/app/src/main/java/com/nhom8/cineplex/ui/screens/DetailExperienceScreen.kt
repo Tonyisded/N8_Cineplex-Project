@@ -40,6 +40,7 @@ fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
     val locked = access !is MovieBookingAccess.Allowed
     val grayFilter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
     var expanded by rememberSaveable(movie.id) { mutableStateOf(false) }
+    var showAllReviews by rememberSaveable(movie.id) { mutableStateOf(false) }
     var castMember by remember { mutableStateOf<CastMember?>(null) }
     Scaffold(containerColor = C.Surface, topBar = { DetailHeader("Chi tiết phim", vm::back) }, bottomBar = {
         DetailActionBar {
@@ -107,14 +108,54 @@ fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
                 }
                 val releaseNotice = if (!vm.detailLoading && vm.detailError.isEmpty() && vm.scheduleSlots.isEmpty()) DetailSchedule.upcomingReleaseNotice(movie, vm.todayDate) else null
                 if (releaseNotice != null) Text(releaseNotice,Modifier.fillMaxWidth().background(C.Background,RoundedCornerShape(12.dp)).padding(16.dp),color = C.Muted)
-                if (meta.rating != null) Surface(color = C.Background,shape = RoundedCornerShape(12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("★",color = Color(0xFF85500D),fontSize = 28.sp)
-                        Column(Modifier.weight(1f)) { Text(meta.rating,fontWeight = FontWeight.Bold,fontSize = 23.sp); Text(meta.reviewCount.orEmpty(),color = C.Muted,fontSize = 13.sp) }
-                        Text("Điểm mẫu",color = C.Muted,fontSize = 12.sp)
+                if (meta.rating != null) Surface(
+                    color = Color(0xFFFFF6E5),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFFF3D59B)),
+                    modifier = Modifier.fillMaxWidth().testTag("detail-rating-card"),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("★", color = Color(0xFFB4690E), fontSize = 30.sp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(meta.rating, fontWeight = FontWeight.Bold, fontSize = 23.sp, color = Color(0xFFB4690E))
+                                Text(meta.reviewCount.orEmpty(), color = C.Muted, fontSize = 13.sp)
+                            }
+                            meta.ratingSource?.let { src ->
+                                Surface(shape = RoundedCornerShape(8.dp), color = C.Surface, border = BorderStroke(1.dp, C.Line)) {
+                                    Text(
+                                        "Nguồn: $src",
+                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        color = C.Muted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                        if (movie.ratingTags.isNotEmpty()) {
+                            RatingTagChips(movie.ratingTags)
+                        }
                     }
                 }
-                else Text("★ Chưa có đánh giá",Modifier.fillMaxWidth().background(C.Background,RoundedCornerShape(12.dp)).padding(16.dp),color = C.Muted)
+                else Text("★ Chưa có đánh giá", Modifier.fillMaxWidth().background(C.Background, RoundedCornerShape(12.dp)).padding(16.dp), color = C.Muted)
+                movie.editorialReview?.let { editorial ->
+                    Surface(
+                        color = C.Raised,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("detail-editorial-review"),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Góc nhìn MoMo Cinema", color = C.Primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(editorial.title, style = MaterialTheme.typography.titleMedium)
+                            Text(editorial.summary, color = C.Muted, lineHeight = 21.sp)
+                        }
+                    }
+                }
                 HorizontalDivider(color = C.Line)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Nội dung phim",style = MaterialTheme.typography.headlineMedium)
@@ -132,6 +173,42 @@ fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
                         Text(person.role,color = C.Muted,fontSize = 12.sp,maxLines = 1)
                     } }
                 } else Text(movie.cast.ifBlank { "Đang cập nhật" },Modifier.padding(horizontal = 20.dp),lineHeight = 24.sp)
+            }
+            HorizontalDivider(color = C.Line)
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp).testTag("detail-audience-reviews"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        if (movie.reviews.isNotEmpty()) "Bình luận khán giả (${movie.reviews.size})" else "Bình luận khán giả",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                }
+                if (movie.reviews.isEmpty()) {
+                    Text(
+                        "Chưa có bình luận từ khán giả cho phim này.",
+                        color = C.Muted,
+                        modifier = Modifier.fillMaxWidth().background(C.Background, RoundedCornerShape(12.dp)).padding(14.dp),
+                    )
+                } else {
+                    val shownReviews = if (showAllReviews) movie.reviews else movie.reviews.take(3)
+                    shownReviews.forEach { review ->
+                        AudienceReviewCard(review, compact = false)
+                    }
+                    if (movie.reviews.size > 3) {
+                        TextButton(
+                            onClick = { showAllReviews = !showAllReviews },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("toggle-detail-reviews"),
+                        ) {
+                            Text(if (showAllReviews) "Thu gọn bình luận" else "Xem thêm ${movie.reviews.size - 3} bình luận")
+                        }
+                    }
+                }
             }
         }
     }

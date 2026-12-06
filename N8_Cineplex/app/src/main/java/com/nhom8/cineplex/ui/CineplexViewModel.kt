@@ -24,9 +24,67 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     var soon by mutableStateOf(false)
     var discover by mutableStateOf(false)
     var selectedGenre by mutableStateOf("Tất cả")
+    var discoverCatalog by mutableStateOf<DiscoverCatalog?>(null); private set
+    var discoverLoading by mutableStateOf(false); private set
+    var discoverError by mutableStateOf(""); private set
     val discoverMovies get() = (movies.filter { it.soon.not() && slotsFor(it.id, filtered = false).isNotEmpty() } + comingSoonMovies).distinctBy { it.id }
-    val discoverGenres get() = listOf("Tất cả") + discoverMovies.flatMap { it.genre.split(Regex("[,·|/]")) }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
-    val genreFilteredMovies get() = discoverMovies.filter { selectedGenre == "Tất cả" || it.genre.split(Regex("[,·|/]" )).any { genre -> genre.trim().equals(selectedGenre, true) } }.let { searchMovies(it, query) }
+    val discoverGenres: List<String>
+        get() {
+            val remote = discoverCatalog
+            return if (remote != null) {
+                listOf("Tất cả") + remote.genres.map { it.label }
+            } else {
+                listOf("Tất cả") + discoverMovies.flatMap { it.genre.split(Regex("[,·|/]")) }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+            }
+        }
+    val filteredDiscoverSections: List<DiscoverGenreGroup>
+        get() {
+            val remote = discoverCatalog
+            val sections = if (remote != null) {
+                remote.genres
+            } else {
+                val grouped = linkedMapOf<String, MutableList<DiscoverMovieItem>>()
+                discoverMovies.forEach { item ->
+                    val labels = item.genre.split(Regex("[,·|/]")).map { it.trim() }.filter { it.isNotEmpty() }.distinct().ifEmpty { listOf("Khác") }
+                    val availability = if (item.soon) "COMING_SOON" else "NOW_SHOWING"
+                    val wrapped = DiscoverMovieItem(
+                        movie = item,
+                        genres = labels,
+                        availability = availability,
+                        upcomingShowtimeCount = if (item.soon) 0 else slotsFor(item.id, filtered = false).size,
+                        recommendationScore = item.ratingScore ?: 0.0,
+                        recommendationBadge = if (item.soon) "Sắp khởi chiếu" else "Đang chiếu tại rạp",
+                        featuredReviews = item.reviews.take(3),
+                        totalReviews = maxOf(item.reviewCount, item.reviews.size),
+                    )
+                    labels.forEach { label -> grouped.getOrPut(label) { mutableListOf() }.add(wrapped) }
+                }
+                grouped.entries.sortedBy { it.key }.map { (label, list) ->
+                    DiscoverGenreGroup(
+                        key = label.lowercase(),
+                        label = label,
+                        movieCount = list.size,
+                        ratedCount = list.count { it.movie.ratingScore != null && it.movie.ratingCount > 0 },
+                        movies = list,
+                    )
+                }
+            }
+            return sections
+                .filter { selectedGenre == "Tất cả" || it.label.equals(selectedGenre, ignoreCase = true) }
+                .mapNotNull { section ->
+                    val matched = section.movies.filter { matchesMovieQuery(it.movie, query) }
+                    if (matched.isEmpty()) null else section.copy(movies = matched, movieCount = matched.size)
+                }
+        }
+    val genreFilteredMovies: List<Movie>
+        get() {
+            val remote = discoverCatalog
+            return if (remote != null) {
+                filteredDiscoverSections.flatMap { section -> section.movies.map { it.movie } }.distinctBy { it.id }
+            } else {
+                discoverMovies.filter { selectedGenre == "Tất cả" || it.genre.split(Regex("[,·|/]")).any { genre -> genre.trim().equals(selectedGenre, true) } }.let { searchMovies(it, query) }
+            }
+        }
     var movie by mutableStateOf<Movie?>(null); private set
     var selectedShowtime by mutableStateOf<ShowtimeDto?>(null); private set
     var scheduleChecking by mutableStateOf(false); private set
@@ -141,9 +199,10 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         val selected = movie ?: return
         if (session?.role == Role.CUSTOMER && ensureMovieAccess(selected)) { screen = Screen.SHOWTIMES; refreshMovie() }
     }
-    fun openDiscover() { if (session?.role == Role.CUSTOMER) { discover = true; soon = false; selectedGenre = "Tất cả"; loadComingSoon() } }
+    fun openDiscover() { if (session?.role == Role.CUSTOMER) { discover = true; soon = false; selectedGenre = "Tất cả"; loadComingSoon(); loadDiscover() } }
     fun openHome() { if (session?.role == Role.CUSTOMER) { discover = false; selectedGenre = "Tất cả" } }
-    fun selectGenre(genre: String) { if (genre in discoverGenres) selectedGenre = genre }
+    fun selectGenre(genre: String) { if (genre == "Tất cả" || genre in discoverGenres) selectedGenre = genre }
+    fun refreshDiscover() { if (session?.role == Role.CUSTOMER && catalog != null) loadDiscover() }
     fun chooseShowtime(id: String) { if (!detailLoading && detailError.isEmpty() && !scheduleChecking) { clearScheduleSelection(); selectedShowtime = scheduleSlots.firstOrNull { it.id == id && canContinue(it) } } }
     fun continueSchedule() {
         tickCatalogClock()
@@ -245,13 +304,15 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     private var catalogRequest: Job? = null
     private var soonRequest: Job? = null
     private var detailRequest: Job? = null
+    private var discoverRequest: Job? = null
     private var catalogEpoch = 0
     private var soonEpoch = 0
     private var detailEpoch = 0
+    private var discoverEpoch = 0
     private fun clearCatalog() {
-        catalogEpoch++; soonEpoch++; detailEpoch++; catalogRequest?.cancel(); soonRequest?.cancel(); detailRequest?.cancel()
-        catalogRequest = null; soonRequest = null; detailRequest = null; movies = emptyList(); showtimes = emptyList(); catalogShowtimes = emptyList(); movie = null; trailer = null; clearScheduleSelection(); timeWindow = 0; serverMillis = 0L; nowMillis = 0L
-        catalogLoading = false; soonLoading = false; detailLoading = false; catalogError = ""; soonError = ""; detailError = ""; catalogDate = ""; availableDates = emptyList(); lastCatalogToday = ""; lastAgeVietnamDate = ""; comingSoonMovies = emptyList()
+        catalogEpoch++; soonEpoch++; detailEpoch++; discoverEpoch++; catalogRequest?.cancel(); soonRequest?.cancel(); detailRequest?.cancel(); discoverRequest?.cancel()
+        catalogRequest = null; soonRequest = null; detailRequest = null; discoverRequest = null; movies = emptyList(); showtimes = emptyList(); catalogShowtimes = emptyList(); movie = null; trailer = null; clearScheduleSelection(); timeWindow = 0; serverMillis = 0L; nowMillis = 0L
+        catalogLoading = false; soonLoading = false; detailLoading = false; discoverLoading = false; catalogError = ""; soonError = ""; detailError = ""; discoverError = ""; discoverCatalog = null; catalogDate = ""; availableDates = emptyList(); lastCatalogToday = ""; lastAgeVietnamDate = ""; comingSoonMovies = emptyList()
     }
     fun selectCatalogDate(date: String) {
         calendarDateMillis(date)
@@ -290,6 +351,29 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (epoch == soonEpoch) { comingSoonMovies = emptyList(); soonError = "Không tải được danh sách phim sắp chiếu. Kiểm tra mạng rồi thử lại." } }
             finally { if (epoch == soonEpoch) { soonLoading = false; soonRequest = null } }
+        }
+    }
+    private fun loadDiscover() {
+        val api = catalog ?: return
+        val epoch = ++discoverEpoch; discoverRequest?.cancel(); discoverLoading = true; discoverError = ""
+        discoverRequest = viewModelScope.launch {
+            try {
+                val result = api.discover()
+                if (epoch == discoverEpoch) {
+                    discoverCatalog = result
+                    result?.serverTime?.let(::recordClock)
+                    if (selectedGenre != "Tất cả" && selectedGenre !in discoverGenres) {
+                        selectedGenre = "Tất cả"
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (epoch == discoverEpoch) {
+                    discoverError = "Không tải được gợi ý & đánh giá phim. Kiểm tra mạng rồi thử lại."
+                }
+            } finally {
+                if (epoch == discoverEpoch) { discoverLoading = false; discoverRequest = null }
+            }
         }
     }
     fun refreshMovie() {
