@@ -71,6 +71,14 @@ Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (cô
 
 ### Tiến độ
 
+#### Triển khai local của Đào Mạnh Nhân — 2026-12-06
+
+- **Đang kiểm thử** trên nhánh `feat/manh-nhan-staff-admin` từ `23e7d47`. Phạm vi và API cập nhật trong Plan mục 29–30. Hạn chế sửa các luồng Customer ở điểm mở hỗ trợ và trạng thái combo.
+- Check-in ghi người quét và giao combo trong cùng transaction. Trình duyệt yêu cầu hỗ trợ phân quyền theo chủ đơn và hàng đợi. Staff chuyển yêu cầu tài chính qua giao dịch đã có. API Admin giữ điều kiện chống chi trùng và bảo vệ lệnh chưa rõ kết quả.
+- Hai bảng hỗ trợ và cột bổ sung nằm trong migration mới. Giữ snapshot tài chính cũ và ghi thêm lịch sử lần chi mới. Kiểm thử PostgreSQL trên DB localhost dùng một lần. Dùng provider, FCM và email giả lập trong test. Phần VPS vẫn chờ phê duyệt riêng.
+- Xác minh local ngày 06/12. Backend build/typecheck/Prisma/format đạt, 183/183 test đạt. Migration và 34/34 test PostgreSQL cô lập UTC đạt, gồm hai nhân viên quét cùng vé và hồi quy thanh toán. Android build APK debug và kiểm thử đạt, 98/98 unit, lint 0 lỗi.
+- Emulator riêng đạt 10/10 ca vé và checkout. So với `origin/main` tại `2d9d519`, 7 file dùng chung có 0 xung đột đoạn. Bản sao tương thích CCCD v1.11 đạt backend build/typecheck và 190/190 test. GitNexus 1.6.12 chạy phân tích đồ thị với FTS bị tắt, đánh dấu rủi ro Critical tổng hợp tại các luồng dùng chung. Rà riêng xác thực, check-in, lệnh hoàn và thông báo. Nhánh local giữ base `23e7d47`.
+
 | Hạng mục | Trạng thái | Phần còn lại / bước tiếp theo |
 | --- | --- | --- |
 | Đặc tả Staff/Admin cuối kỳ | Hoàn thành phần tài liệu | Cả nhóm xác nhận ở Task40 |

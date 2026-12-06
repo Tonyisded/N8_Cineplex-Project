@@ -71,6 +71,19 @@ Theo yêu cầu của người dùng, commit khối hướng dẫn GitNexus (cô
 
 ### Tiến độ
 
+#### Triển khai local của Đào Mạnh Nhân — 2026-12-06
+
+- **Đang kiểm thử trên nhánh `feat/manh-nhan-staff-admin`**. Bản gốc `23e7d47` có đăng nhập theo vai trò, QR phát vé, quote combo và hộp giao dịch Admin. Các luồng vận hành mới dùng những thành phần này từ Android Kotlin/Compose đến NestJS/Prisma.
+- Check-in dùng QR đã ký, cửa sổ T−90 đến T+30 phút và khóa đơn theo thứ tự đồng bộ với hoàn tiền. Một giao dịch ghi trạng thái vé, người quét và thời điểm giao combo. Màn hình dùng dữ liệu combo đã chốt khi phát vé.
+- Tra cứu hỗ trợ mã vé, mã đơn, mã tham chiếu thanh toán hoặc email chính xác. Gửi truy vấn qua body để email tránh xuất hiện trong URL. Staff xem email che bớt và giao dịch đã lọc. Admin xem thêm tham chiếu. Email gửi lại dùng khóa và đếm lần gửi thành công.
+- Bổ sung hai bảng hỗ trợ. Hộp Staff nhận, trả lời, chuyển Admin hoặc đóng sau khi giải quyết. Customer mở yêu cầu từ vé, thanh toán và hộp hỗ trợ, với loại yêu cầu do máy chủ kiểm tra theo trạng thái. Góp ý dịch vụ đi thẳng đến Admin. Thông báo đồ thất lạc dựa vào suất đã kết thúc và ghế còn hiệu lực, dùng FCM và email giao dịch. Hệ thống tự giải quyết yêu cầu tài chính khi giao dịch liên kết đạt trạng thái hoàn tất.
+- Admin tạo Staff qua liên kết đặt mật khẩu một lần, khóa và mở lại tài khoản, xử lý giao dịch qua API có sẵn và chi tiếp khi chờ quỹ. Các lần chi mới ghi thời điểm và trạng thái để hỗ trợ tra cứu. Lịch sử cũ hiển thị theo dữ liệu đã lưu.
+- Dashboard dùng thời gian Việt Nam. Doanh thu lấy khoản thực nhận trừ khoản đã hoàn trong kỳ. Số vé và tỷ lệ hoàn tính theo ghế của vé đã phát trong kỳ. Lấp đầy lấy ghế bán trên sức chứa khả dụng của suất. Không đến tính trên ghế còn hiệu lực sau suất đã kết thúc. Tỷ lệ combo và lượt voucher lấy từ đơn có vé. Thống kê hỗ trợ lấy theo thời điểm tạo yêu cầu.
+- Staff chỉ đổi tình trạng combo. Admin đổi giá, tình trạng và ảnh WebP tối đa 5 MB qua pipeline ảnh đại diện. Giá và combo được lưu theo snapshot giao dịch. Báo giá cũ thay đổi trước khi xác nhận tiếp tục theo quy tắc lấy lại báo giá của nhóm.
+- Migration bổ sung `20261206000000_staff_operations` và giữ nguyên lịch sử migration. Kiểm thử local dùng DB riêng và dịch vụ giả lập. Cấu hình Android Studio trỏ vào localhost của emulator qua Gradle property `cineplexApiUrl=http://10.0.2.2:5000/api/v1/`. Phần VPS chờ người dùng quyết định sau khi review.
+- Xác minh local ngày 06/12. Prisma validate, backend build, typecheck, Prettier và 183/183 test đạt. Migration triển khai được trên PostgreSQL 18 cô lập đặt múi giờ UTC. Cả 34 ca PostgreSQL của ba bộ Staff/Admin, thanh toán và governor đều đạt với role ứng dụng giới hạn. Android build APK debug và APK kiểm thử thành công, unit test 98/98, lint 0 lỗi. Các cảnh báo lint được giữ trong báo cáo Android Studio.
+- Emulator riêng đạt 10/10 ca giao diện vé và checkout với dữ liệu giả lập, bao gồm xác nhận chi tiếp cho lệnh đúng điều kiện. Sau khi nhóm cập nhật `origin/main` lên `2d9d519`, đối chiếu từng đoạn của 7 file dùng chung cho thấy 0 xung đột dòng. Bản sao ghép thử với CCCD v1.11 đạt Prisma validate, backend build/typecheck và 190/190 test. Nhánh kiểm thử Staff/Admin vẫn dựa trên `23e7d47`. Quyết định hợp nhất thuộc người review.
+
 | Hạng mục | Trạng thái | Phần còn lại / bước tiếp theo |
 | --- | --- | --- |
 | Đặc tả Staff/Admin cuối kỳ | Hoàn thành phần tài liệu | Cả nhóm xác nhận ở Task40 |
@@ -1762,10 +1775,17 @@ JWT+ownership cho API khách, role riêng cho Admin issues; webhook public chỉ
 ## 29.7. Staff
 
 ```text
+POST /staff/orders/search
+POST /staff/orders/:id/payment/check
+POST /staff/orders/:id/resend-ticket
 POST /staff/tickets/scan
-POST /staff/tickets/:id/check-in
-POST /staff/tickets/:id/redeem-combo
+PATCH /staff/combos/:id/status
+GET /staff/lost-items/showtimes
+GET /staff/lost-items/showtimes/:id/seats
+POST /staff/lost-items
 ```
+
+Luồng check-in và giao combo dùng chung thao tác quét. Admin dùng cùng màn tra cứu đơn.
 
 ## 29.8. Admin
 
@@ -1773,21 +1793,31 @@ POST /staff/tickets/:id/redeem-combo
 GET   /admin/staff
 POST  /admin/staff
 PATCH /admin/staff/:id
+POST  /admin/staff/:id/invite
 
-GET   /admin/combos
-POST  /admin/combos
-PATCH /admin/combos/:id
-DELETE /admin/combos/:id
-
-GET  /admin/orders
-GET  /admin/showtimes
-POST /admin/showtimes/:id/cancel
+GET   /combos
+PATCH /staff/combos/:id/status
+PATCH /admin/combos/:id/price
+POST  /admin/combos/:id/image
+GET   /admin/dashboard?days=1|7|30
 
 GET  /admin/payment-issues
-GET  /admin/payment-issues/:id
-POST /admin/payment-issues/:id/mark-bank-refunded
 POST /admin/payment-issues/:id/resolve
+POST /admin/payment-issues/:id/resume
 ```
+
+### Hỗ trợ
+
+```text
+GET  /support
+GET  /support/orders/:id/types
+POST /support
+GET  /support/:id
+POST /support/:id/messages
+POST /support/:id/action
+```
+
+Khách chỉ thấy yêu cầu thuộc đơn của mình. Staff thấy hàng đợi Staff. Admin thấy yêu cầu chuyển cấp và góp ý dịch vụ. Hệ thống giữ mã gửi lại để chống gửi trùng.
 
 ## 29.9. App
 
@@ -1827,6 +1857,7 @@ Change Avatar
 Change Email
 Change Password
 Booking History
+Support Inbox, Create Request and Thread
 ```
 
 ## Staff
@@ -1835,7 +1866,10 @@ Booking History
 Staff Login
 QR Scanner
 Ticket Result
-Combo Redeem
+Order Lookup and Timeline
+Support Inbox and Thread
+Combo Availability
+Lost Item by Showtime and Seat
 ```
 
 ## Admin
@@ -1845,8 +1879,9 @@ Admin Home
 Staff Accounts
 Combos
 Orders
-Showtimes
 Payment Issues
+Support Inbox and Thread
+Statistics Dashboard
 ```
 
 ---

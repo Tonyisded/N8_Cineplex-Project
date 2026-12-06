@@ -413,6 +413,7 @@ export class PaymentIssuesController {
               kind: { type: "string", enum: ["RECEIPT", "REFUND"] },
               providerTransactionId: optionalText,
               providerObjectId: optionalText,
+              resumable: { type: "boolean" },
             },
           },
         },

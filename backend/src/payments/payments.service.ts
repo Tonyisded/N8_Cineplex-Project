@@ -337,7 +337,7 @@ export class PaymentsService {
     });
     return r.count === 1;
   }
-  private async processIntent(id: string) {
+  private async processIntent(id: string, reconcileOnly = false) {
     if (!(await this.lease(id))) return;
     try {
       const p = await this.db.payment.findUniqueOrThrow({ where: { id } });
@@ -371,7 +371,7 @@ export class PaymentsService {
             p.expiresAt <= new Date() ||
             ["EXPIRED", "CANCELLED"].includes(link.status)
           ) {
-            if (link.status === "PENDING")
+            if (link.status === "PENDING" && !reconcileOnly)
               await this.provider.cancelLink(Number(p.providerOrderCode));
             await this.db.payment.update({
               where: { id },
@@ -389,7 +389,11 @@ export class PaymentsService {
         }
         return;
       }
-      if (!this.enabled("PAYMENT_LIVE_ENABLED") || p.expiresAt <= new Date())
+      if (
+        reconcileOnly ||
+        !this.enabled("PAYMENT_LIVE_ENABLED") ||
+        p.expiresAt <= new Date()
+      )
         return;
       // Persisted lease/attempt precedes network; an ambiguous create is queried, never recreated.
       await this.db.payment.update({
@@ -467,7 +471,7 @@ export class PaymentsService {
       ticketId: order.ticket?.id ?? null,
     });
   }
-  async check(id: string, userId: string) {
+  async check(id: string, userId: string, reconcileOnly = false) {
     const order = await this.db.order.findFirst({
       where: { id, userId },
       include: {
@@ -488,7 +492,7 @@ export class PaymentsService {
         });
       return this.paymentStatus(id, userId);
     }
-    await this.processIntent(order.payments[0].id);
+    await this.processIntent(order.payments[0].id, reconcileOnly);
     const p = await this.db.payment.findUniqueOrThrow({
       where: { id: order.payments[0].id },
       include: { order: { include: { ticket: true } } },
@@ -1202,6 +1206,14 @@ export class PaymentsService {
             activeState.dispatches++;
             activeState.sendAttempts = (activeState.sendAttempts ?? 0) + 1;
             activeState.phase = "DISPATCHING";
+            activeState.sendHistory = [
+              ...(activeState.sendHistory ?? []),
+              {
+                attempt: activeState.sendAttempts,
+                sentAt: new Date().toISOString(),
+                status: "DISPATCHING",
+              },
+            ];
             await this.db.payment.update({
               where: { id },
               data: {
@@ -1223,12 +1235,16 @@ export class PaymentsService {
           recipient,
         );
         if (verified.action === "REVIEW") {
+          const attempt = state.sendHistory?.at(-1);
+          if (attempt) attempt.status = "NEEDS_REVIEW";
           review = true;
           invalid = true;
           state.reconcileOnly = false;
           await recordError({ code: "PAYOUT_VALIDATION" }, "validation");
           return;
         }
+        const sentAttempt = state.sendHistory?.at(-1);
+        if (sentAttempt) sentAttempt.status = sent.transactions[0].state;
         if (sent.transactions[0].state === "FAILED") {
           const transaction = sent.transactions[0];
           if (
@@ -1260,6 +1276,8 @@ export class PaymentsService {
         deferred = error.until;
       } else {
         if (state?.phase === "DISPATCHING") {
+          const attempt = state.sendHistory?.at(-1);
+          if (attempt) attempt.status = "UNKNOWN";
           state.phase = "AWAITING_RESULT";
           state.reconcileOnly = true;
           phase = "send";
@@ -1274,7 +1292,11 @@ export class PaymentsService {
       if (state && !deferred)
         state.pollStep = Math.min(3, (state.pollStep ?? 0) + 1);
       const success = !!result;
-      if (success && state) state.phase = "DONE";
+      if (success && state) {
+        state.phase = "DONE";
+        const attempt = state.sendHistory?.at(-1);
+        if (attempt) attempt.status = "SUCCEEDED";
+      }
       if (
         !success &&
         state &&
@@ -1336,13 +1358,25 @@ export class PaymentsService {
       take: 100,
     });
     return {
-      items: items.map((p) => ({
-        ...this.publicRefund(p),
-        orderId: p.orderId,
-        kind: p.kind,
-        providerTransactionId: p.providerTransactionId,
-        providerObjectId: p.providerObjectId,
-      })),
+      items: items.map((p) => {
+        const retry = obj(obj(p.snapshot).refundRetry ?? null);
+        return {
+          ...this.publicRefund(p),
+          orderId: p.orderId,
+          kind: p.kind,
+          providerTransactionId: p.providerTransactionId,
+          providerObjectId: p.providerObjectId,
+          resumable:
+            p.kind === "REFUND" &&
+            p.operationState === "NEEDS_REVIEW" &&
+            retry.version === 3 &&
+            retry.phase === "WAITING_FUNDS" &&
+            typeof retry.sendAttempts === "number" &&
+            retry.sendAttempts < 4 &&
+            !!p.providerObjectId &&
+            (!p.leaseUntil || p.leaseUntil <= new Date()),
+        };
+      }),
     };
   }
   async resumeFunds(
@@ -1515,6 +1549,7 @@ export class PaymentsService {
         SELECT o.id FROM orders o WHERE o.status='EXPIRED' AND o.expires_at<=clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id OR p.intent_order_id=o.id OR p.refund_order_id=o.id)
         AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.order_id=o.id)
+        AND NOT EXISTS (SELECT 1 FROM support_requests r WHERE r.order_id=o.id)
         AND NOT EXISTS (SELECT 1 FROM order_seats s WHERE s.order_id=o.id AND s.status<>'CANCELED')
         ORDER BY o.expires_at LIMIT 100 FOR UPDATE OF o SKIP LOCKED`;
       const ids = rows.map((o) => o.id);
@@ -1526,6 +1561,7 @@ export class PaymentsService {
           status: "EXPIRED",
           payments: { none: {} },
           ticket: null,
+          supportRequests: { none: {} },
         },
       });
       return deleted.count;

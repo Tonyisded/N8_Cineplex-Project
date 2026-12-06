@@ -22,7 +22,7 @@
     "test": "node --test tests/*.test.mjs",
     "crawler:run": "node --env-file-if-exists=.env dist/crawler/run.js",
     "crawler:smoke": "node --env-file-if-exists=.env dist/crawler/smoke.js",
-    "format:check": "npx --yes prettier@3.9.9 --end-of-line auto --check package.json tsconfig.json src/app.module.ts src/app-release.ts src/config.ts src/main.ts src/prisma.module.ts src/auth src/crawler src/catalog src/seats src/booking src/payments src/notifications tests ../.github/workflows/backend-ci.yml"
+    "format:check": "npx --yes prettier@3.9.9 --end-of-line auto --check package.json tsconfig.json src/app.module.ts src/app-release.ts src/config.ts src/main.ts src/prisma.module.ts src/auth src/crawler src/catalog src/seats src/booking src/payments src/notifications src/operations tests ../.github/workflows/backend-ci.yml"
   },
   "dependencies": {
     "@nestjs/common": "12.1.2",

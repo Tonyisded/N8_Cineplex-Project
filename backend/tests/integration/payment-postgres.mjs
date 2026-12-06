@@ -163,16 +163,18 @@ test("PostgreSQL transaction and concurrency integration, isolated fake financia
   await db.$connect();
   try {
     await t.test(
-      "schema removed Credit, keeps business tables plus governor and inbox",
+      "schema keeps core tables, provider controls and the two support tables",
       async () => {
         const cols =
           await db.$queryRaw`SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND column_name IN ('credit_balance','credit_used')`;
         assert.equal(cols.length, 0);
         const tables =
           await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename<>'_prisma_migrations'`;
-        assert.equal(tables.length, 12);
+        assert.equal(tables.length, 14);
         assert.ok(tables.some((t) => t.tablename === "provider_api_governor"));
         assert.ok(tables.some((t) => t.tablename === "provider_webhook_inbox"));
+        assert.ok(tables.some((t) => t.tablename === "support_requests"));
+        assert.ok(tables.some((t) => t.tablename === "support_messages"));
       },
     );
     await t.test(

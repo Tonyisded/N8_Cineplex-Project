@@ -120,6 +120,10 @@ model User {
   fcmToken         String?        @map("fcm_token") @db.Text
   orders           Order[]
   heldSeats        ShowtimeSeat[]
+  staffSessionVersion Int @default(0) @map("staff_session_version")
+  checkIns Ticket[]
+  assignedSupport SupportRequest[]
+  supportMessages SupportMessage[]
 
   @@map("users")
 }
@@ -236,6 +240,7 @@ model Order {
   seats         OrderSeat[]
   payments      Payment[]
   ticket        Ticket?
+  supportRequests SupportRequest[]
 
   @@index([userId, voucherCode, status], map: "orders_user_voucher_idx")
   @@map("orders")
@@ -287,6 +292,7 @@ model Payment {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   resolvedBy String? @map("resolved_by") @db.Uuid
   resolutionNote String? @map("resolution_note") @db.Text
+  supportRequests SupportRequest[]
   @@index([kind,operationState,nextAttemptAt], map: "payments_work_idx")
 
   @@map("payments")
@@ -300,11 +306,14 @@ model Ticket {
   status          TicketStatus @default(VALID)
   issuedAt        DateTime     @default(now()) @map("issued_at") @db.Timestamptz(3)
   checkedInAt     DateTime?    @map("checked_in_at") @db.Timestamptz(3)
+  checkedInById   String?      @map("checked_in_by_id") @db.Uuid
+  checkedInBy     User?        @relation(fields: [checkedInById], references: [id], onDelete: Restrict)
   comboRedeemedAt DateTime?    @map("combo_redeemed_at") @db.Timestamptz(3)
   refundedAt      DateTime?    @map("refunded_at") @db.Timestamptz(3)
   cancelledAt     DateTime?    @map("cancelled_at") @db.Timestamptz(3)
   snapshot Json @default("{}")
   emailAttempts Int @default(0) @map("email_attempts")
+  emailSentCount Int @default(0) @map("email_sent_count")
   emailNextAttemptAt DateTime? @map("email_next_attempt_at") @db.Timestamptz(3)
   emailLeaseUntil DateTime? @map("email_lease_until") @db.Timestamptz(3)
   fcmSentAt DateTime? @map("fcm_sent_at") @db.Timestamptz(3)
@@ -313,6 +322,63 @@ model Ticket {
   order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@map("tickets")
+}
+
+enum SupportType {
+  REFUND
+  PAYMENT_NO_TICKET
+  TICKET_EMAIL
+  VOUCHER
+  ACCESSIBILITY
+  LOST_ITEM
+  SERVICE_FEEDBACK
+}
+
+enum SupportStatus {
+  NEW
+  ASSIGNED
+  WAITING_CUSTOMER
+  ESCALATED
+  RESOLVED
+  CLOSED
+}
+
+model SupportRequest {
+  id         String @id @default(uuid()) @db.Uuid
+  orderId    String @map("order_id") @db.Uuid
+  assigneeId String? @map("assignee_id") @db.Uuid
+  paymentId  String? @map("payment_id") @db.Uuid
+  seatCode   String? @map("seat_code")
+  type       SupportType
+  status     SupportStatus @default(NEW)
+  adminQueue Boolean @default(false) @map("admin_queue")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  order      Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  assignee   User? @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  payment    Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  messages   SupportMessage[]
+  @@index([orderId, createdAt], map: "support_requests_order_idx")
+  @@index([status, createdAt], map: "support_requests_status_idx")
+  @@map("support_requests")
+}
+
+model SupportMessage {
+  id            String @id @default(uuid()) @db.Uuid
+  requestId     String @map("request_id") @db.Uuid
+  authorId      String? @map("author_id") @db.Uuid
+  authorRole    Role? @map("author_role")
+  body          String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  notice        String?
+  delivery      Json @default("{}")
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  leaseUntil    DateTime? @map("lease_until") @db.Timestamptz(3)
+  request       SupportRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  author        User? @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  @@index([requestId, createdAt], map: "support_messages_request_idx")
+  @@index([nextAttemptAt], map: "support_messages_delivery_idx")
+  @@map("support_messages")
 }
 
 model ProviderApiGovernor {
