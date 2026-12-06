@@ -13,14 +13,21 @@ import {
   UseInterceptors,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { UploadedFile } from "@nestjs/common";
 import type { Response } from "express";
 import { AuthService, profile } from "./auth.service.js";
 import { AvatarService } from "./avatar.service.js";
 import { PrismaService } from "../prisma.service.js";
-import { ChangeEmailDto, ProfileDto } from "./dto.js";
-import { JwtGuard, type AuthRequest } from "./guards.js";
+import { CccdVerificationDto, ChangeEmailDto, ProfileDto } from "./dto.js";
+import {
+  JwtGuard,
+  RoleGuard,
+  Roles,
+  VerifiedEmailGuard,
+  type AuthRequest,
+} from "./guards.js";
 
 @ApiTags("Profile")
 @ApiBearerAuth()
@@ -48,6 +55,14 @@ export class ProfileController {
     @Body() body: ChangeEmailDto,
   ) {
     return this.auth.changeEmail(req.user, body);
+  }
+  @Post("cccd-verify")
+  @HttpCode(200)
+  @UseGuards(RoleGuard, VerifiedEmailGuard)
+  @Roles("CUSTOMER")
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  verifyCccd(@Req() req: AuthRequest, @Body() body: CccdVerificationDto) {
+    return this.auth.verifyCccd(req.user, body);
   }
   @Post("avatar")
   @ApiConsumes("multipart/form-data")

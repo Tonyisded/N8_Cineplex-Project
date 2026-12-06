@@ -17,6 +17,7 @@ import { PrismaService } from "../dist/prisma.service.js";
 import { MailService } from "../dist/auth/mail.service.js";
 import { validateEnvironment } from "../dist/config.js";
 import { emailPage } from "../dist/auth/email-page.js";
+import { buildCccdFixture } from "./helpers/cccd-fixture.mjs";
 
 const configValues = {
   DATABASE_URL: "postgresql://test:test@127.0.0.1:5432/test",
@@ -43,7 +44,8 @@ function fixture() {
           [...rows.values()].some(
             (u) =>
               u.email === data.email ||
-              (data.googleId && u.googleId === data.googleId),
+              (data.googleId && u.googleId === data.googleId) ||
+              (data.cccdHash && u.cccdHash === data.cccdHash),
           )
         )
           throw { code: "P2002" };
@@ -54,6 +56,9 @@ function fixture() {
           role: "CUSTOMER",
           isActive: true,
           emailVerifiedAt: null,
+          birthDate: null,
+          cccdVerifiedAt: null,
+          cccdHash: null,
           refreshTokenHash: null,
           avatarUrl: null,
           ...data,
@@ -71,6 +76,13 @@ function fixture() {
           data.email &&
           [...rows.values()].some(
             (u) => !found.includes(u) && u.email === data.email,
+          )
+        )
+          throw { code: "P2002" };
+        if (
+          data.cccdHash &&
+          [...rows.values()].some(
+            (u) => !found.includes(u) && u.cccdHash === data.cccdHash,
           )
         )
           throw { code: "P2002" };
@@ -566,4 +578,91 @@ test("legacy tokens require verification and verification remains available", as
   await f.auth.resend("customer@example.test");
   await f.auth.verifyEmail(f.emails.at(-1).token);
   assert.ok((await login(f)).accessToken);
+});
+
+test("register with CCCD and POST /me/cccd-verify enforce 1 CCCD per account, expose birthDate/age, and exempt STAFF/ADMIN", async () => {
+  const f = fixture();
+  const cccd1 = buildCccdFixture({
+    birthDate: "2008-12-06",
+    random6: "112233",
+  });
+  const cccd2 = buildCccdFixture({
+    birthDate: "2005-05-05",
+    random6: "445566",
+  });
+
+  // New account WITH CCCD at signup
+  const reg1 = await f.auth.register({
+    email: "user1@example.test",
+    fullName: "User One",
+    password: "test-password-8",
+    consent: true,
+    cccd: { dg1: cccd1.dg1, sod: cccd1.sod },
+  });
+  await f.auth.verifyEmail(f.emails.at(-1).token);
+  const s1 = await login(f, "user1@example.test");
+  assert.equal(s1.user.birthDate, "2008-12-06");
+  assert.ok(s1.user.cccdVerifiedAt);
+  assert.equal(typeof s1.user.age, "number");
+  assert.ok(s1.user.serverTime);
+
+  // Registering another account with the SAME CCCD fails (1 CCCD = 1 account)
+  await rejectsCode(
+    f.auth.register({
+      email: "dup-cccd@example.test",
+      fullName: "Dup User",
+      password: "test-password-8",
+      consent: true,
+      cccd: { dg1: cccd1.dg1, sod: cccd1.sod },
+    }),
+    "CCCD_ALREADY_USED",
+  );
+
+  // Option B: Registering WITHOUT CCCD succeeds; user can verify later via verifyCccd
+  const reg2 = await registered(f, "legacy@example.test");
+  await f.auth.verifyEmail(f.emails.at(-1).token);
+  const s2 = await login(f, "legacy@example.test");
+  assert.equal(s2.user.birthDate, null);
+  assert.equal(s2.user.cccdVerifiedAt, null);
+  assert.equal(s2.user.age, null);
+
+  // Legacy account cannot reuse cccd1
+  await rejectsCode(
+    f.auth.verifyCccd(f.rows.get(reg2.userId), {
+      dg1: cccd1.dg1,
+      sod: cccd1.sod,
+    }),
+    "CCCD_ALREADY_USED",
+  );
+
+  // Legacy account verifies with cccd2 -> succeeds once, then locked against re-verify
+  const verifiedProfile = await f.auth.verifyCccd(f.rows.get(reg2.userId), {
+    dg1: cccd2.dg1,
+    sod: cccd2.sod,
+  });
+  assert.equal(verifiedProfile.birthDate, "2005-05-05");
+  assert.ok(verifiedProfile.cccdVerifiedAt);
+  assert.equal(typeof verifiedProfile.age, "number");
+  await rejectsCode(
+    f.auth.verifyCccd(f.rows.get(reg2.userId), {
+      dg1: cccd2.dg1,
+      sod: cccd2.sod,
+    }),
+    "CCCD_ALREADY_VERIFIED",
+  );
+
+  // STAFF / ADMIN are exempt and cannot call verifyCccd
+  f.rows.get(reg1.userId).role = "STAFF";
+  f.rows.get(reg1.userId).birthDate = null;
+  f.rows.get(reg1.userId).cccdVerifiedAt = null;
+  const staffSession = await login(f, "user1@example.test", "STAFF");
+  assert.equal(staffSession.user.birthDate, null);
+  assert.equal(staffSession.user.age, null);
+  await rejectsCode(
+    f.auth.verifyCccd(f.rows.get(reg1.userId), {
+      dg1: cccd2.dg1,
+      sod: cccd2.sod,
+    }),
+    "ROLE_FORBIDDEN",
+  );
 });

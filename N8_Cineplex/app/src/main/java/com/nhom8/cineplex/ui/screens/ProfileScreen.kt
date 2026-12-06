@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -25,10 +26,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nhom8.cineplex.data.displayCalendarDate
+import com.nhom8.cineplex.model.CccdPayload
 import com.nhom8.cineplex.model.Role
 import com.nhom8.cineplex.model.Session
 import com.nhom8.cineplex.ui.CineplexViewModel
 import com.nhom8.cineplex.ui.components.*
+import com.nhom8.cineplex.ui.nfc.CitizenIdNfcActivity
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
 
 @Composable
@@ -71,7 +75,7 @@ fun ProfileScreen(vm: CineplexViewModel) {
                 }
             }
         }
-        if (!staff) CustomerNavigation(4, vm::back, vm::account, vm::coming, vm::tickets, vm::vouchers)
+        if (!staff) CustomerNavigation(4, vm::back, vm::account, vm::coming, vm::tickets, vm::vouchers, accountAlert = session.needsCccdVerification)
     }
 }
 
@@ -95,6 +99,21 @@ private fun ProfileContent(vm: CineplexViewModel, session: Session, role: String
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<android.net.Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
+    val cccdScanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val dg1 = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_DG1_BASE64)
+            val sod = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_SOD_BASE64)
+            val dob = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_BIRTH_DATE_ISO)
+            if (!dg1.isNullOrBlank() && !sod.isNullOrBlank() && !dob.isNullOrBlank()) {
+                vm.submitAccountCccd(CccdPayload(dg1, sod, dob))
+            } else {
+                vm.onAccountCccdFailed("Không đọc đủ dữ liệu chip CCCD. Vui lòng thử lại.")
+            }
+        } else {
+            val msg = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_ERROR)
+            if (!msg.isNullOrBlank()) vm.onAccountCccdFailed(msg)
+        }
+    }
     selected?.let { uri ->
         AlertDialog(onDismissRequest = { selected = null }, title = { Text("Xem trước ảnh đại diện") },
             text = { AsyncImage(uri, "Ảnh đã chọn", Modifier.fillMaxWidth().height(200.dp), contentScale = ContentScale.Fit) },
@@ -118,6 +137,38 @@ private fun ProfileContent(vm: CineplexViewModel, session: Session, role: String
             }) { Text("Upload") } }, dismissButton = { TextButton(onClick = { selected = null }) { Text("Hủy") } })
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (session.role == Role.CUSTOMER && session.needsCccdVerification) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFFFEF2F2),
+                border = BorderStroke(2.dp, C.Error),
+                modifier = Modifier.fillMaxWidth().testTag("profile-cccd-alert")
+            ) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Chưa xác thực độ tuổi (CCCD)", color = C.Error, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(
+                        "Tài khoản chưa quét CCCD hiện chỉ đặt được phim nhãn P. Hãy quét chip CCCD một lần để xác thực thông tin độ tuổi và mở khóa đặt vé các phim K, T13, T16, T18.",
+                        color = C.Text
+                    )
+                    if (vm.cccdVerifyError.isNotBlank()) {
+                        Text(vm.cccdVerifyError, color = C.Error, fontWeight = FontWeight.Medium)
+                    }
+                    Button(
+                        onClick = { cccdScanner.launch(android.content.Intent(context, CitizenIdNfcActivity::class.java)) },
+                        enabled = !vm.cccdVerifying && !vm.loading,
+                        colors = ButtonDefaults.buttonColors(containerColor = C.Error),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("profile-cccd-verify-btn")
+                    ) {
+                        Text(
+                            if (vm.cccdVerifying) "Đang xác thực CCCD…" else "Xác thực độ tuổi (CCCD)",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
         Surface(shape = RoundedCornerShape(16.dp), color = C.Surface, border = BorderStroke(1.dp, C.Line)) {
             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 ProfileHeading("Thông tin tài khoản")
@@ -126,6 +177,15 @@ private fun ProfileContent(vm: CineplexViewModel, session: Session, role: String
                     ProfileData("Email", session.email)
                     ProfileData("Loại tài khoản", role)
                     ProfileData("Xác minh email", if(session.emailVerifiedAt != null) "Đã xác minh" else "Chưa xác minh")
+                    if (session.role == Role.CUSTOMER) {
+                        ProfileData("Xác thực độ tuổi (CCCD)", if (!session.needsCccdVerification) "Đã xác thực" else "Chưa xác thực")
+                        if (!session.needsCccdVerification) {
+                            val formattedBirthDate = session.birthDate?.let { runCatching { displayCalendarDate(it) }.getOrDefault(it) } ?: "—"
+                            val ageLabel = vm.currentCustomerAge?.let { "$it tuổi" } ?: "—"
+                            ProfileData("Ngày sinh", formattedBirthDate, Modifier.testTag("profile-birth-date"))
+                            ProfileData("Độ tuổi", ageLabel, Modifier.testTag("profile-age"))
+                        }
+                    }
                 }
                 if(session.emailVerifiedAt == null) ActionButton("Gửi lại email xác minh", vm::resend, Modifier.fillMaxWidth(), secondary = true, loading = vm.loading)
                 ActionButton("Chỉnh sửa thông tin", { vm.profileAction("edit") }, Modifier.fillMaxWidth(), secondary = true, icon = "user", loading = vm.loading)
@@ -156,8 +216,8 @@ private fun ProfileHeading(text: String) {
 }
 
 @Composable
-private fun ProfileData(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun ProfileData(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Muted(label)
         Text(value, fontWeight = FontWeight.SemiBold)
     }

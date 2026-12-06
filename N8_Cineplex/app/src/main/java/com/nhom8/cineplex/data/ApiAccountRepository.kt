@@ -17,8 +17,20 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.*
 import java.util.concurrent.TimeUnit
 
-@Serializable data class UserProfile(val id: String, val email: String, val fullName: String, val role: String, val avatarUrl: String? = null, val emailVerifiedAt: String? = null, val hasPassword: Boolean) {
-    fun session() = Session(fullName, Role.valueOf(role), email, id, avatarUrl, emailVerifiedAt, hasPassword)
+@Serializable data class UserProfile(
+    val id: String,
+    val email: String,
+    val fullName: String,
+    val role: String,
+    val avatarUrl: String? = null,
+    val emailVerifiedAt: String? = null,
+    val hasPassword: Boolean,
+    val birthDate: String? = null,
+    val cccdVerifiedAt: String? = null,
+    val age: Int? = null,
+    val serverTime: String? = null,
+) {
+    fun session() = Session(fullName, Role.valueOf(role), email, id, avatarUrl, emailVerifiedAt, hasPassword, birthDate, cccdVerifiedAt, age, serverTime)
 }
 @Serializable data class TokenResponse(val accessToken: String, val refreshToken: String? = null, val expiresIn: Int, val user: UserProfile? = null) {
     override fun toString() = "TokenResponse(<redacted>)"
@@ -41,6 +53,7 @@ interface AccountApi {
     @POST("auth/change-password") suspend fun password(@Header("Authorization") auth: String, @Body body: JsonObject): MessageResponse
     @Multipart @POST("me/avatar") suspend fun avatar(@Header("Authorization") auth: String, @Part file: MultipartBody.Part): UserProfile
     @DELETE("me/avatar") suspend fun deleteAvatar(@Header("Authorization") auth: String): UserProfile
+    @POST("me/cccd-verify") suspend fun verifyCccd(@Header("Authorization") auth: String, @Body body: JsonObject): UserProfile
 }
 
 class ApiAccountRepository(context: Context) : AccountRepository {
@@ -96,7 +109,21 @@ class ApiAccountRepository(context: Context) : AccountRepository {
     }
     internal suspend fun <T> withAuthorization(block: suspend (String) -> T): T = authorized(block)
     internal suspend fun socketToken(): String = authorized { api.me(it); it.removePrefix("Bearer ") }
-    override suspend fun register(form: AuthForm): RegistrationResult = call { val result = api.register(buildJsonObject { put("fullName", form.name.trim()); put("email", normalizeEmail(form.email)); put("password", form.password); put("consent", form.consent) }); RegistrationResult(result.email ?: normalizeEmail(form.email), result.emailSent == true, result.message) }
+    override suspend fun register(form: AuthForm, cccd: CccdPayload?): RegistrationResult = call {
+        val result = api.register(buildJsonObject {
+            put("fullName", form.name.trim())
+            put("email", normalizeEmail(form.email))
+            put("password", form.password)
+            put("consent", form.consent)
+            if (cccd != null) {
+                put("cccd", buildJsonObject {
+                    put("dg1", cccd.dg1)
+                    put("sod", cccd.sod)
+                })
+            }
+        })
+        RegistrationResult(result.email ?: normalizeEmail(form.email), result.emailSent == true, result.message)
+    }
     override suspend fun login(form: AuthForm, staff: Boolean): LoginResult = call {
         val expected = generation
         LoginResult.Success(establish(api.login(body("email" to normalizeEmail(form.email), "password" to form.password, "portal" to if (staff) "STAFF" else "CUSTOMER")), expected))
@@ -113,6 +140,12 @@ class ApiAccountRepository(context: Context) : AccountRepository {
     }
     override suspend fun avatar(bytes: ByteArray, mime: String): Session = authorized { api.avatar(it, MultipartBody.Part.createFormData("file", "avatar", bytes.toRequestBody(mime.toMediaType()))).session() }
     override suspend fun deleteAvatar(): Session = authorized { api.deleteAvatar(it).session() }
+    override suspend fun verifyCccd(cccd: CccdPayload): Session = authorized {
+        api.verifyCccd(it, buildJsonObject {
+            put("dg1", cccd.dg1)
+            put("sod", cccd.sod)
+        }).session()
+    }
     internal suspend fun uploadFcm(token: String) { authorized { api.putFcm(it, body("token" to token)) } }
     override suspend fun logout() {
         try { authorized { api.deleteFcm(it) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* Server logout also clears its token. */ }

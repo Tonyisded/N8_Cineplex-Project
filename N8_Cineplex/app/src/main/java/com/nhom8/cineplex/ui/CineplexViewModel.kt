@@ -38,40 +38,119 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         vietnamDate(java.util.Date(isoMillis(slot.startAt))) == catalogDate && isoMillis(slot.startAt) > nowMillis && slot.totalSeats > 0 && slot.availableSeats > 0
     private fun cancelShowtimeCheck() { selectionEpoch++; selectionRequest?.cancel(); selectionRequest = null; scheduleChecking = false }
     private fun clearScheduleSelection() {
-        selectedShowtime = null; closeAgeSheet()
+        selectedShowtime = null
         if (screen == Screen.SEAT_SUMMARY || screen == Screen.SEAT_HANDOFF) {
             screen = seatReturnScreen
             if (screen == Screen.HOME) movie = null
         }
     }
-    fun openSchedule() { if (session?.role == Role.CUSTOMER && movie != null) { screen = Screen.SHOWTIMES; refreshMovie() } }
+    var signupCccd by mutableStateOf<CccdPayload?>(null); private set
+    var deferSignupCccd by mutableStateOf(false); private set
+    var signupCccdError by mutableStateOf(""); private set
+    var cccdVerifySheet by mutableStateOf(false); private set
+    var cccdVerifying by mutableStateOf(false); private set
+    var cccdVerifyError by mutableStateOf(""); private set
+    private var cccdEpoch = 0
+    private var lastAgeVietnamDate = ""
+    val currentVietnamDate: String
+        get() = if (nowMillis > 0L) vietnamDate(java.util.Date(nowMillis)) else today()
+    val currentCustomerAge: Int?
+        get() {
+            val current = session ?: return null
+            if (current.role != Role.CUSTOMER || current.needsCccdVerification) return null
+            return current.birthDate?.let { CitizenIdAge.ageOnDate(it, currentVietnamDate) } ?: current.age
+        }
+    fun movieBookingAccess(target: Movie): MovieBookingAccess {
+        val current = session ?: return MovieBookingAccess.Allowed
+        if (current.role != Role.CUSTOMER) return MovieBookingAccess.Allowed
+        if (!DetailSchedule.requiresCccd(target)) return MovieBookingAccess.Allowed
+        if (current.needsCccdVerification) return MovieBookingAccess.NeedsCccd
+        val limit = DetailSchedule.ageLimit(target) ?: return MovieBookingAccess.Allowed
+        val age = currentCustomerAge
+        return if (age == null || age < limit) MovieBookingAccess.UnderAge(limit, age) else MovieBookingAccess.Allowed
+    }
+    private fun ensureMovieAccess(target: Movie): Boolean = when (val access = movieBookingAccess(target)) {
+        MovieBookingAccess.Allowed -> true
+        MovieBookingAccess.NeedsCccd -> {
+            openCccdVerifySheet()
+            false
+        }
+        is MovieBookingAccess.UnderAge -> {
+            notice = Notice(
+                "Chưa đủ tuổi đặt vé",
+                "Phim phân loại T${access.requiredAge} dành cho khán giả từ đủ ${access.requiredAge} tuổi. Độ tuổi hiện tại của bạn theo CCCD là ${access.currentAge ?: "chưa xác định"} tuổi."
+            )
+            false
+        }
+    }
+    fun onSignupCccdScanned(payload: CccdPayload) {
+        signupCccd = payload; deferSignupCccd = false; signupCccdError = ""; errors = errors - "cccd"
+    }
+    fun onSignupCccdFailed(message: String) { signupCccdError = message }
+    fun toggleDeferSignupCccd(defer: Boolean) {
+        deferSignupCccd = defer
+        if (defer) { signupCccd = null; signupCccdError = ""; errors = errors - "cccd" }
+    }
+    fun clearSignupCccd() { signupCccd = null; signupCccdError = "" }
+    fun openCccdVerifySheet() {
+        if (session?.needsCccdVerification == true) { cccdVerifyError = ""; cccdVerifySheet = true }
+    }
+    fun closeCccdVerifySheet() {
+        if (!cccdVerifying) { cccdVerifySheet = false; cccdVerifyError = "" }
+    }
+    fun onAccountCccdFailed(message: String) {
+        cccdVerifyError = message
+        if (!cccdVerifySheet) notice = Notice("Chưa quét được CCCD", message)
+    }
+    fun submitAccountCccd(payload: CccdPayload) {
+        val current = session ?: return
+        if (cccdVerifying || current.role != Role.CUSTOMER) return
+        val epoch = ++cccdEpoch
+        cccdVerifying = true
+        cccdVerifyError = ""
+        viewModelScope.launch {
+            try {
+                val updated = repo.verifyCccd(payload)
+                if (epoch != cccdEpoch) return@launch
+                updated.serverTime?.let(::recordClock)
+                session = updated
+                cccdVerifySheet = false
+                cccdVerifyError = ""
+                val ageText = currentCustomerAge?.let { "$it tuổi" } ?: ""
+                notice = Notice(
+                    "Xác thực độ tuổi thành công",
+                    if (ageText.isNotEmpty()) "Tài khoản đã xác thực CCCD ($ageText). Các bộ phim phù hợp độ tuổi đã được mở khóa." else "Tài khoản đã xác thực CCCD thành công."
+                )
+            } catch (e: CancellationException) { throw e }
+            catch (e: ApiFailure) {
+                if (epoch == cccdEpoch) {
+                    cccdVerifyError = e.message
+                    if (!cccdVerifySheet) notice = Notice("Xác thực CCCD thất bại", e.message)
+                }
+            } catch (_: Exception) {
+                if (epoch == cccdEpoch) {
+                    cccdVerifyError = "Không thể gửi dữ liệu CCCD tới máy chủ. Kiểm tra mạng và thử lại."
+                    if (!cccdVerifySheet) notice = Notice("Lỗi xác thực CCCD", cccdVerifyError)
+                }
+            } finally {
+                if (epoch == cccdEpoch) cccdVerifying = false
+            }
+        }
+    }
+    fun openSchedule() {
+        val selected = movie ?: return
+        if (session?.role == Role.CUSTOMER && ensureMovieAccess(selected)) { screen = Screen.SHOWTIMES; refreshMovie() }
+    }
     fun openDiscover() { if (session?.role == Role.CUSTOMER) { discover = true; soon = false; selectedGenre = "Tất cả"; loadComingSoon() } }
     fun openHome() { if (session?.role == Role.CUSTOMER) { discover = false; selectedGenre = "Tất cả" } }
     fun selectGenre(genre: String) { if (genre in discoverGenres) selectedGenre = genre }
     fun chooseShowtime(id: String) { if (!detailLoading && detailError.isEmpty() && !scheduleChecking) { clearScheduleSelection(); selectedShowtime = scheduleSlots.firstOrNull { it.id == id && canContinue(it) } } }
     fun continueSchedule() {
         tickCatalogClock()
+        val selectedMovie = movie ?: return
         if (detailLoading || detailError.isNotEmpty() || scheduleChecking || selectedShowtime?.let { selected -> scheduleSlots.any { it.id == selected.id && canContinue(it) } } != true) return
-        if (movie?.let(DetailSchedule::ageLimit) == null) checkSelectedShowtime() else { ageSheet = true; underAgeSheet = false; ageScanError = "" }
+        if (ensureMovieAccess(selectedMovie)) checkSelectedShowtime()
     }
-    var ageSheet by mutableStateOf(false); private set
-    var underAgeSheet by mutableStateOf(false); private set
-    var ageScanError by mutableStateOf(""); private set
-    fun closeAgeSheet() { cancelShowtimeCheck(); ageSheet = false; underAgeSheet = false }
-    fun onNfcAgeRead(birthDate: String?) {
-        if (!ageSheet || underAgeSheet || scheduleChecking) return
-        val selected = selectedShowtime
-        if (selected == null) { closeAgeSheet(); return }
-        val limit = movie?.let(DetailSchedule::ageLimit) ?: return
-        if (birthDate.isNullOrBlank()) { ageScanError = "Không đọc được ngày sinh từ thẻ. Hãy thử lại."; return }
-        val screeningDate = runCatching { vietnamDate(java.util.Date(isoMillis(selected.startAt))) }.getOrNull()
-        val age = screeningDate?.let { CitizenIdAge.ageAt(birthDate, it) }
-        if (age == null) { ageScanError = "Không xác thực được ngày sinh trên chip. Kiểm tra thẻ và thử lại."; return }
-        ageScanError = ""
-        if (age < limit) { underAgeSheet = true; return }
-        checkSelectedShowtime()
-    }
-    fun nfcScanFailed(message: String) { if (ageSheet) ageScanError = message }
     private fun checkSelectedShowtime() {
         val selected = selectedShowtime ?: return
         val api = catalog ?: return
@@ -88,7 +167,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
                 if (epoch != selectionEpoch || session?.role != Role.CUSTOMER || screen != origin || catalogDate != date || selectedShowtime?.id != selected.id) return@launch
                 recordClock(response.serverTime)
                 if (canContinue(response.item)) {
-                    selectedShowtime = response.item; seatReturnScreen = origin; ageSheet = false; underAgeSheet = false; screen = Screen.SEAT_SUMMARY
+                    selectedShowtime = response.item; seatReturnScreen = origin; screen = Screen.SEAT_SUMMARY
                 } else {
                     clearScheduleSelection(); if (origin == Screen.HOME) { movie = null; refreshCatalog() } else refreshMovie()
                     notice = Notice("Suất chiếu không còn khả dụng", "Suất đã bắt đầu, bị hủy hoặc không còn ghế. Hãy chọn suất khác.")
@@ -116,6 +195,13 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     private var clockRecordedAt = 0L
     fun tickCatalogClock() {
         nowMillis = if (serverMillis == 0L) System.currentTimeMillis() else serverMillis + (monotonicMillis() - clockRecordedAt).coerceAtLeast(0)
+        val vnDate = currentVietnamDate
+        if (lastAgeVietnamDate.isNotEmpty() && lastAgeVietnamDate != vnDate && session?.role == Role.CUSTOMER) {
+            lastAgeVietnamDate = vnDate
+            refreshProfile()
+        } else if (lastAgeVietnamDate.isEmpty()) {
+            lastAgeVietnamDate = vnDate
+        }
         if (screen !in listOf(Screen.SEAT_SUMMARY, Screen.SEAT_HANDOFF) && !scheduleChecking && selectedShowtime?.let { !canContinue(it) } == true) { clearScheduleSelection() }
     }
     private fun recordClock(value: String) { serverMillis = isoMillis(value); clockRecordedAt = monotonicMillis(); tickCatalogClock() }
@@ -132,14 +218,11 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
             notice = Notice("Suất chiếu không còn khả dụng", "Suất đã bắt đầu hoặc không còn ghế. Hãy chọn suất khác.")
             return
         }
+        if (!ensureMovieAccess(selectedMovie)) return
         clearScheduleSelection()
         movie = selectedMovie
         selectedShowtime = slot
-        if (DetailSchedule.ageLimit(selectedMovie) != null) {
-            ageSheet = true
-            underAgeSheet = false
-            ageScanError = ""
-        } else checkSelectedShowtime()
+        checkSelectedShowtime()
     }
     var catalogDate by mutableStateOf(""); private set
     var availableDates by mutableStateOf<List<String>>(emptyList()); private set
@@ -168,7 +251,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     private fun clearCatalog() {
         catalogEpoch++; soonEpoch++; detailEpoch++; catalogRequest?.cancel(); soonRequest?.cancel(); detailRequest?.cancel()
         catalogRequest = null; soonRequest = null; detailRequest = null; movies = emptyList(); showtimes = emptyList(); catalogShowtimes = emptyList(); movie = null; trailer = null; clearScheduleSelection(); timeWindow = 0; serverMillis = 0L; nowMillis = 0L
-        catalogLoading = false; soonLoading = false; detailLoading = false; catalogError = ""; soonError = ""; detailError = ""; catalogDate = ""; availableDates = emptyList(); lastCatalogToday = ""; comingSoonMovies = emptyList()
+        catalogLoading = false; soonLoading = false; detailLoading = false; catalogError = ""; soonError = ""; detailError = ""; catalogDate = ""; availableDates = emptyList(); lastCatalogToday = ""; lastAgeVietnamDate = ""; comingSoonMovies = emptyList()
     }
     fun selectCatalogDate(date: String) {
         calendarDateMillis(date)
@@ -240,7 +323,12 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         screen = Screen.VERIFY_EMAIL; feedback = message; success = false; notice = null; dialog = null
     }
     fun verificationLogin() { val email = verificationEmail; navigate(Screen.LOGIN); form = AuthForm(email = email) }
-    private fun signedIn(value: Session) { if (value.role == Role.CUSTOMER && value.emailVerifiedAt == null) { awaitVerification(value.email); return }; verificationEmail = ""; session = value; form = AuthForm(); errors = emptyMap(); screen = home(); refreshCatalog() }
+    private fun signedIn(value: Session) {
+        if (value.role == Role.CUSTOMER && value.emailVerifiedAt == null) { awaitVerification(value.email); return }
+        verificationEmail = ""; session = value; value.serverTime?.let(::recordClock); form = AuthForm(); errors = emptyMap()
+        signupCccd = null; deferSignupCccd = false; signupCccdError = ""; cccdVerifySheet = false; cccdVerifyError = ""
+        screen = home(); refreshCatalog()
+    }
     private fun run(force: Boolean = false, block: suspend () -> Unit) {
         if (loading && !force) return
         val epoch = ++version; loading = true; feedback = ""; errors = emptyMap()
@@ -270,15 +358,23 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         if (target !in listOf(Screen.LOGIN, Screen.SIGNUP, Screen.STAFF)) return
         clearCatalog(); version++; request?.cancel(); request = null; loading = false; googleRequested = false; pendingGoogleEmail = null
         verificationEmail = ""; session = null; screen = target; form = AuthForm(); errors = emptyMap(); feedback = ""; success = false; staffRequired = false; notice = null; dialog = null
+        signupCccd = null; deferSignupCccd = false; signupCccdError = ""; cccdEpoch++; cccdVerifySheet = false; cccdVerifying = false; cccdVerifyError = ""
     }
     fun submit() {
         if (loading || screen !in listOf(Screen.LOGIN, Screen.SIGNUP, Screen.STAFF)) return
         val signup = screen == Screen.SIGNUP
         errors = repo.validate(form, signup); feedback = ""; success = false; staffRequired = false
+        if (signup && signupCccd == null && !deferSignupCccd) {
+            errors = errors + ("cccd" to "Hãy quét chip CCCD để xác thực độ tuổi, hoặc chọn Quét sau (chỉ đặt được phim P).")
+        }
         if (errors.isNotEmpty()) return
-        val submitted = form; val staff = screen == Screen.STAFF
+        val submitted = form; val submittedCccd = if (signup) signupCccd else null; val staff = screen == Screen.STAFF
         run {
-            if (signup) { val result = repo.register(submitted); awaitVerification(result.email, result.message); success = result.emailSent }
+            if (signup) {
+                val result = repo.register(submitted, submittedCccd)
+                signupCccd = null; deferSignupCccd = false; signupCccdError = ""
+                awaitVerification(result.email, result.message); success = result.emailSent
+            }
             else when (val r = repo.login(submitted, staff)) {
                 is LoginResult.Success -> signedIn(r.session)
                 LoginResult.InvalidCredentials -> feedback = "Sai tài khoản hoặc mật khẩu. Vui lòng kiểm tra và thử lại."
@@ -297,6 +393,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
             try {
                 val slot=api.showtime(showtimeId).item; val film=api.movie(slot.movieId)
                 if(epoch!=selectionEpoch || session?.role!=Role.CUSTOMER || screen!=Screen.HOME) return@launch
+                if (!ensureMovieAccess(film)) return@launch
                 movie=film; selectedShowtime=slot; seatReturnScreen=Screen.HOME; screen=Screen.SEAT_HANDOFF
             } catch(e: CancellationException) { throw e }
               catch(_: Exception) { if(epoch==selectionEpoch) notice=Notice("Chưa mở được giữ chỗ","Kiểm tra kết nối và thử lại.") }
@@ -304,7 +401,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         }
     }
     fun back() {
-        if (ageSheet) { closeAgeSheet(); return }
+        if (cccdVerifySheet) { closeCccdVerifySheet(); return }
         if (trailer != null) { closeTrailer(); return }
         if (notice != null) { dismissNotice(); return }
         if (dialog != null) { if (!loading) dialog = null; return }
@@ -322,8 +419,19 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     fun customerHome(){if(session?.role==Role.CUSTOMER)screen=Screen.HOME}
     fun vouchers() { if (session?.role == Role.CUSTOMER && screen!=Screen.VOUCHERS) {voucherReturnScreen=if(screen==Screen.PROFILE)Screen.PROFILE else Screen.HOME;screen=Screen.VOUCHERS} }
     fun refreshProfile() {
-        if (session == null || repository is MockAccountAdapter || loading) return
-        run { val oldEmail = session?.email; val current = repo.me(); if (oldEmail != null && current.email != oldEmail) { session = null; clearCatalog(); screen = Screen.LOGIN; repo.logout(); feedback = "Email đã thay đổi. Hãy đăng nhập lại." } else if (current.role == Role.CUSTOMER && current.emailVerifiedAt == null) awaitVerification(current.email) else session = current }
+        if (session == null || repository is MockAccountAdapter || loading || cccdVerifying) return
+        run {
+            val oldEmail = session?.email
+            val current = repo.me()
+            if (oldEmail != null && current.email != oldEmail) {
+                session = null; clearCatalog(); screen = Screen.LOGIN; repo.logout(); feedback = "Email đã thay đổi. Hãy đăng nhập lại."
+            } else if (current.role == Role.CUSTOMER && current.emailVerifiedAt == null) {
+                awaitVerification(current.email)
+            } else {
+                current.serverTime?.let(::recordClock)
+                session = current
+            }
+        }
     }
     fun google() {
         if (loading || screen != Screen.LOGIN) return

@@ -33,7 +33,7 @@ class CineplexViewModelTest {
         assertEquals(Screen.ADMIN,vm.screen); vm.logout(); vm.back(); assertEquals(Screen.LOGIN,vm.screen); assertNull(vm.session)
     }
     @Test fun registerPrefillLoginLogoutAndRetention() = runTest(dispatcher) {
-        val vm = vm(); vm.navigate(Screen.SIGNUP); vm.update(AuthForm("An"," NEW@test.com ","abcdefgh","abcdefgh",true)); vm.submit(); advanceUntilIdle()
+        val vm = vm(); vm.navigate(Screen.SIGNUP); vm.update(AuthForm("An"," NEW@test.com ","abcdefgh","abcdefgh",true)); vm.toggleDeferSignupCccd(true); vm.submit(); advanceUntilIdle()
         assertEquals(Screen.VERIFY_EMAIL,vm.screen); assertEquals("new@test.com",vm.verificationEmail); assertEquals(AuthForm(),vm.form); assertNull(vm.session); vm.verificationLogin(); assertEquals(AuthForm(email = "new@test.com"),vm.form)
         vm.update(user()); vm.submit(); advanceUntilIdle(); assertEquals(Role.CUSTOMER,vm.session?.role)
         vm.query = "Dune"; vm.soon = true; vm.account(); assertEquals(Screen.PROFILE,vm.screen); assertNull(vm.notice); assertEquals("user@cineplex.test",vm.session?.email); vm.logout(); vm.back()
@@ -43,7 +43,7 @@ class CineplexViewModelTest {
     @Test fun leavingPendingRegistrationCancelsCreation() = runTest(dispatcher) {
         val vm = vm(); vm.navigate(Screen.SIGNUP)
         val form = AuthForm("An","cancel@test.com","abcdefgh","abcdefgh",true)
-        vm.update(form); vm.submit(); runCurrent(); advanceTimeBy(300); vm.back(); advanceUntilIdle()
+        vm.update(form); vm.toggleDeferSignupCccd(true); vm.submit(); runCurrent(); advanceTimeBy(300); vm.back(); advanceUntilIdle()
         assertFalse(vm.loading); vm.update(form); vm.submit(); advanceUntilIdle(); assertNull(vm.session); assertTrue(vm.feedback.startsWith("Sai tài khoản"))
     }
     @Test fun leavingPendingLoginCancelsSession() = runTest(dispatcher) {
@@ -65,7 +65,12 @@ class CineplexViewModelTest {
         vm.update(user().copy(email = " USER@CINEPLEX.TEST ")); vm.submit(); advanceUntilIdle()
         vm.query = "Dune"; vm.soon = true; vm.account()
         assertEquals(Screen.PROFILE, vm.screen)
-        assertEquals(Session("Khách hàng", Role.CUSTOMER, "user@cineplex.test", emailVerifiedAt = "2026-01-01T00:00:00Z"), vm.session)
+        assertEquals("Khách hàng", vm.session?.name)
+        assertEquals(Role.CUSTOMER, vm.session?.role)
+        assertEquals("user@cineplex.test", vm.session?.email)
+        assertEquals("2026-01-01T00:00:00Z", vm.session?.emailVerifiedAt)
+        assertEquals("1996-01-01", vm.session?.birthDate)
+        assertFalse(vm.session!!.needsCccdVerification)
         vm.profileAction("edit"); vm.back()
         assertEquals(Screen.PROFILE, vm.screen); assertNull(vm.notice)
         vm.back(); assertEquals(Screen.HOME, vm.screen); assertEquals("Dune", vm.query); assertTrue(vm.soon)

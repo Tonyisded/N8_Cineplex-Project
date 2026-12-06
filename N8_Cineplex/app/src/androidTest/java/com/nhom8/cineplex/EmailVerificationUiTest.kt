@@ -17,7 +17,7 @@ class EmailVerificationUiTest {
  private class Account : AccountRepository {
   var resendCalls = 0
   override fun validate(form: AuthForm,signup:Boolean)=validateAuth(form,signup)
-  override suspend fun register(form:AuthForm)=RegistrationResult(form.email,true,"Hãy kiểm tra hộp thư.")
+  override suspend fun register(form:AuthForm,cccd:CccdPayload?)=RegistrationResult(form.email,true,"Hãy kiểm tra hộp thư.")
   override suspend fun login(form:AuthForm,staff:Boolean):LoginResult=throw ApiFailure("EMAIL_NOT_VERIFIED","Hãy xác minh email.",email=form.email)
   override suspend fun resend(email:String):String {resendCalls++;return "Hãy kiểm tra hộp thư và thư rác."}
  }
@@ -26,7 +26,7 @@ class EmailVerificationUiTest {
   compose.runOnUiThread {vm=CineplexViewModel(repo)}
   compose.setContent {CineplexMockTheme {CineplexApp(vm)}}
   compose.runOnIdle {
-   if(signup)vm.navigate(Screen.SIGNUP)
+   if(signup) { vm.navigate(Screen.SIGNUP); vm.toggleDeferSignupCccd(true) }
    vm.update(AuthForm("Test","fixture@example.test","password-8","password-8",true));vm.submit()
   }
   compose.waitUntil(10000){vm.screen==Screen.VERIFY_EMAIL&&!vm.loading}

@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { Payment, Ticket } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma.service.js";
+import { assertBookingAgeEligibility } from "../auth/age-policy.js";
 import { BookingGateway } from "../booking/booking.gateway.js";
 import { PayosAdapter } from "./payos.adapter.js";
 import {
@@ -269,6 +270,11 @@ export class PaymentsService {
           throw fail("ORDER_CLOSED", "Đơn đã hết hiệu lực.");
         if (!order.checkoutConfirmedAt)
           throw fail("CHECKOUT_REQUIRED", "Hãy xác nhận báo giá trước.");
+        assertBookingAgeEligibility(
+          order.user,
+          order.showtime.movie.ageRating,
+          now,
+        );
         const old = await tx.payment.findUnique({
           where: { intentOrderId: id },
         });

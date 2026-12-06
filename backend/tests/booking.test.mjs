@@ -97,6 +97,7 @@ function fixture(now = () => new Date()) {
     status: "ACTIVE",
     startAt: new Date(Date.now() + 3600000),
     auditorium: { status: "ACTIVE" },
+    movie: { ageRating: "P" },
   };
   let seats = seatTemplate("GOLD", 32)
     .slice(0, 4)
@@ -1039,4 +1040,54 @@ test("old quote version is rejected; confirmed snapshot cannot mutate after paym
     (e) => e.getResponse().code === "PAYMENT_LOCKED",
   );
   assert.equal(JSON.stringify([...f.orders]), before);
+});
+
+test("booking enforces P-allowed without CCCD, K/T13/T16/T18 CCCD required, and UTC+7 midnight birthday unlock", async () => {
+  let clock = new Date("2026-12-05T16:59:59.999Z"); // 23:59:59.999+07:00
+  const f = fixture(() => clock);
+  f.slot.startAt = new Date("2026-12-06T12:00:00.000Z");
+
+  // Unverified customer can book P
+  f.slot.movie.ageRating = "P";
+  const pKey = randomUUID();
+  const pOrder = await f.service.create(f.userId, pKey, body(f));
+  assert.equal(pOrder.item.status, "PENDING_PAYMENT");
+  await f.service.cancel(pKey, f.userId);
+
+  // Unverified customer is blocked for K, T13, T16, T18
+  for (const rating of ["K", "T13", "T16", "T18"]) {
+    f.slot.movie.ageRating = rating;
+    await assert.rejects(
+      f.service.create(f.userId, randomUUID(), body(f)),
+      (e) => e.getResponse().code === "CCCD_NOT_VERIFIED",
+    );
+  }
+
+  // Verified customer born 2008-12-06 is 17 at 23:59:59.999+07:00
+  const user = f.users.get(f.userId);
+  user.birthDate = new Date("2008-12-06T00:00:00.000Z");
+  user.cccdVerifiedAt = new Date("2026-12-01T00:00:00.000Z");
+
+  // Can book T16 at 17
+  f.slot.movie.ageRating = "T16";
+  const t16Key = randomUUID();
+  await f.service.create(f.userId, t16Key, body(f));
+  await f.service.cancel(t16Key, f.userId);
+
+  // Blocked from T18 at 23:59:59.999+07:00
+  f.slot.movie.ageRating = "T18";
+  await assert.rejects(
+    f.service.create(f.userId, randomUUID(), body(f)),
+    (e) =>
+      e.getResponse().code === "AGE_RESTRICTED" &&
+      e.getResponse().requiredAge === 18 &&
+      e.getResponse().currentAge === 17,
+  );
+
+  // At 00:00:00.000+07:00 on 2026-12-06 -> turns 18 -> T18 allowed!
+  clock = new Date("2026-12-05T17:00:00.000Z");
+  const t18Key = randomUUID();
+  const t18Order = await f.service.create(f.userId, t18Key, body(f));
+  assert.equal(t18Order.item.status, "PENDING_PAYMENT");
+  await f.service.cancel(t18Key, f.userId);
 });

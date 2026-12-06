@@ -177,8 +177,16 @@ export function validateEnvironment(env: Record<string, unknown>) {
       !/^[a-f0-9]{64}$/.test(apkHash))
   )
     throw new Error("Published Android APK path/hash must be configured");
+  const cccdCscaPath = String(env.CCCD_CSCA_PEM_PATH ?? "").trim();
+  if (cccdCscaPath && !path.isAbsolute(cccdCscaPath))
+    throw new Error("CCCD_CSCA_PEM_PATH must be an absolute file path");
+  const cccdHashSecret = String(env.CCCD_HASH_SECRET ?? "").trim();
+  if (cccdHashSecret && cccdHashSecret.length < 32)
+    throw new Error("CCCD_HASH_SECRET must contain at least 32 characters");
   return {
     ...env,
+    CCCD_CSCA_PEM_PATH: cccdCscaPath || undefined,
+    CCCD_HASH_SECRET: cccdHashSecret || undefined,
     ANDROID_MIN_VERSION_CODE: minimum,
     ANDROID_LATEST_VERSION_CODE: latest,
     ANDROID_APK_PATH: apkPath,

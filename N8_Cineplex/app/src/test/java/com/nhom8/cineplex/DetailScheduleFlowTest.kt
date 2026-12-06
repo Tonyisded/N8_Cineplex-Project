@@ -37,45 +37,56 @@ class DetailScheduleFlowTest {
             return ShowtimeResponse(serverTime, fresh ?: showtimes(film.id, id.takeLast(10)).items.first { it.id == id })
         }
     }
-    private suspend fun ready(api: Catalog): CineplexViewModel {
+    private suspend fun ready(api: Catalog, email: String = "user@cineplex.test", enterSchedule: Boolean = true): CineplexViewModel {
         val vm = CineplexViewModel(MockAccountAdapter(MockAccountRepository()), api, { today }, { clock })
-        vm.update(AuthForm(email = "user@cineplex.test", password = "123456")); vm.submit(); dispatcher.scheduler.advanceUntilIdle()
-        vm.openMovie(api.film); dispatcher.scheduler.advanceUntilIdle(); vm.openSchedule(); dispatcher.scheduler.advanceUntilIdle()
+        vm.update(AuthForm(email = email, password = "123456")); vm.submit(); dispatcher.scheduler.advanceUntilIdle()
+        vm.openMovie(api.film); dispatcher.scheduler.advanceUntilIdle()
+        if (enterSchedule) { vm.openSchedule(); dispatcher.scheduler.advanceUntilIdle() }
         return vm
     }
-    @Test fun actualSlotsAgeBranchesSummaryAndSharedDateStayConsistent() = runTest(dispatcher) {
-        val api = Catalog(); val vm = ready(api)
-        assertEquals(Screen.SHOWTIMES, vm.screen); assertEquals(16, DetailSchedule.ageLimit(api.film)); assertEquals(3, vm.scheduleSlots.size)
+    @Test fun verifiedAdultBooksDirectlyWithoutPerBookingNfcScan() = runTest(dispatcher) {
+        val api = Catalog("T18"); val vm = ready(api)
+        assertEquals(Screen.SHOWTIMES, vm.screen); assertEquals(18, DetailSchedule.ageLimit(api.film)); assertEquals(3, vm.scheduleSlots.size)
         vm.chooseShowtime("sold-$today"); assertNull(vm.selectedShowtime)
         vm.chooseShowtime("missing-$today"); assertNull(vm.selectedShowtime)
-        vm.chooseShowtime("available-$today"); vm.continueSchedule(); assertTrue(vm.ageSheet)
-        vm.onNfcAgeRead("120101"); advanceUntilIdle(); assertEquals(0, api.calls); assertEquals(Screen.SHOWTIMES, vm.screen)
-        vm.closeAgeSheet(); vm.continueSchedule(); vm.onNfcAgeRead("100101"); advanceUntilIdle()
+        vm.chooseShowtime("available-$today"); vm.continueSchedule(); advanceUntilIdle()
+        assertFalse(vm.cccdVerifySheet)
         assertEquals(Screen.SEAT_SUMMARY, vm.screen); assertEquals(1, api.calls); assertEquals("Cinema 1", vm.selectedShowtime?.auditorium?.name)
         vm.back(); assertEquals("available-$today", vm.selectedShowtime?.id)
         val next = nextCalendarDate(today); api.emptyDays += next; vm.selectCatalogDate(next); advanceUntilIdle()
         assertEquals(next, vm.catalogDate); assertNull(vm.selectedShowtime); assertTrue(vm.scheduleSlots.isEmpty())
         vm.back(); vm.back(); assertEquals(Screen.HOME, vm.screen); assertEquals(next, vm.catalogDate)
     }
-    @Test fun allAgeLabelsUseMovieDataAndOnlyThresholdLabelsOpenTheSheet() = runTest(dispatcher) {
-        for (age in listOf("P", "K", "T13", "T16", "T18")) {
-            val api = Catalog(age); val vm = ready(api); vm.chooseShowtime("available-$today"); vm.continueSchedule(); advanceUntilIdle()
-            if (age.startsWith("T")) { assertTrue(vm.ageSheet); assertEquals(age.drop(1).toInt(), DetailSchedule.ageLimit(api.film)); vm.onNfcAgeRead(if (age == "T18") "080101" else "100101"); advanceUntilIdle() } else assertFalse(vm.ageSheet)
-            assertEquals(Screen.SEAT_SUMMARY, vm.screen)
+    @Test fun unverifiedLegacyCustomerCanBookPButBlockedOnKAndTMoviesUntilVerified() = runTest(dispatcher) {
+        // P is allowed without CCCD
+        val pApi = Catalog("P"); val pVm = ready(pApi, "legacy@cineplex.test")
+        assertEquals(Screen.SHOWTIMES, pVm.screen)
+        pVm.chooseShowtime("available-$today"); pVm.continueSchedule(); advanceUntilIdle()
+        assertEquals(Screen.SEAT_SUMMARY, pVm.screen); assertEquals(1, pApi.calls)
+
+        // K, T13, T16, T18 are blocked for unverified legacy user and prompt CCCD verification
+        for (rating in listOf("K", "T13", "T16", "T18")) {
+            val api = Catalog(rating); val vm = ready(api, "legacy@cineplex.test", enterSchedule = false)
+            assertEquals(MovieBookingAccess.NeedsCccd, vm.movieBookingAccess(api.film))
+            vm.openSchedule(); advanceUntilIdle()
+            assertEquals(Screen.DETAIL, vm.screen)
+            assertTrue(vm.cccdVerifySheet)
+            assertEquals(0, api.calls)
         }
     }
-    @Test fun nfcReadErrorAndUnderageCannotCallShowtimeValidation() = runTest(dispatcher) {
-        val api = Catalog(); val vm = ready(api)
-        vm.chooseShowtime("available-$today"); vm.continueSchedule()
-        vm.onNfcAgeRead(null)
-        assertTrue(vm.ageScanError.isNotBlank()); assertEquals(0, api.calls)
-        vm.onNfcAgeRead("991332")
-        assertTrue(vm.ageScanError.isNotBlank()); assertEquals(0, api.calls)
-        vm.onNfcAgeRead("160101")
-        assertTrue(vm.underAgeSheet); assertEquals(0, api.calls)
-        vm.onNfcAgeRead("100101")
-        assertEquals(0, api.calls)
-        assertEquals(Screen.SHOWTIMES, vm.screen)
+    @Test fun sixteenYearOldCanBookUpToT16ButIsBlockedFromT18() = runTest(dispatcher) {
+        for (rating in listOf("P", "K", "T13", "T16")) {
+            val api = Catalog(rating); val vm = ready(api, "teen@cineplex.test")
+            assertEquals(Screen.SHOWTIMES, vm.screen)
+            vm.chooseShowtime("available-$today"); vm.continueSchedule(); advanceUntilIdle()
+            assertEquals(rating, Screen.SEAT_SUMMARY, vm.screen)
+        }
+        val t18Api = Catalog("T18"); val t18Vm = ready(t18Api, "teen@cineplex.test", enterSchedule = false)
+        assertTrue(t18Vm.movieBookingAccess(t18Api.film) is MovieBookingAccess.UnderAge)
+        t18Vm.openSchedule(); advanceUntilIdle()
+        assertEquals(Screen.DETAIL, t18Vm.screen)
+        assertNotNull(t18Vm.notice)
+        assertEquals(0, t18Api.calls)
     }
     @Test fun freshCanceledSoldMissingBegunOrRemovedShowtimesNeverReachSummary() = runTest(dispatcher) {
         for (scenario in listOf("canceled", "sold", "missing", "begun", "removed")) {
@@ -83,16 +94,16 @@ class DetailScheduleFlowTest {
             api.fresh = when (scenario) { "canceled" -> slot.copy(status = "CANCELED"); "sold" -> slot.copy(availableSeats = 0); "missing" -> slot.copy(availableSeats = 0, totalSeats = 0); else -> slot }
             if (scenario == "begun") api.serverTime = slot.startAt
             api.failure = scenario == "removed"
-            vm.chooseShowtime(slot.id); vm.continueSchedule(); vm.onNfcAgeRead("100101"); advanceUntilIdle()
+            vm.chooseShowtime(slot.id); vm.continueSchedule(); advanceUntilIdle()
             assertEquals(scenario, Screen.SHOWTIMES, vm.screen); assertNull(vm.selectedShowtime); assertNotNull(vm.notice); assertFalse(vm.scheduleChecking)
         }
     }
-    @Test fun lateValidationCannotAdvanceAfterDateChangeLogoutOrClosingSheetAndDoubleTapReadsOnce() = runTest(dispatcher) {
-        for (action in listOf("date", "logout", "close")) {
+    @Test fun lateValidationCannotAdvanceAfterDateChangeOrLogoutAndDoubleTapReadsOnce() = runTest(dispatcher) {
+        for (action in listOf("date", "logout")) {
             val api = Catalog().apply { gate = CompletableDeferred() }; val vm = ready(api)
-            vm.chooseShowtime("available-$today"); vm.continueSchedule(); vm.onNfcAgeRead("100101"); runCurrent()
-            vm.onNfcAgeRead("100101"); runCurrent(); assertEquals(1, api.calls); assertTrue(vm.scheduleChecking)
-            when (action) { "date" -> vm.selectCatalogDate(nextCalendarDate(today)); "logout" -> vm.logout(); else -> vm.closeAgeSheet() }
+            vm.chooseShowtime("available-$today"); vm.continueSchedule(); runCurrent()
+            vm.continueSchedule(); runCurrent(); assertEquals(1, api.calls); assertTrue(vm.scheduleChecking)
+            when (action) { "date" -> vm.selectCatalogDate(nextCalendarDate(today)); else -> vm.logout() }
             api.gate!!.complete(Unit); advanceUntilIdle(); assertNotEquals(Screen.SEAT_SUMMARY, vm.screen); assertFalse(vm.scheduleChecking)
             if (action == "logout") { assertEquals(Screen.LOGIN, vm.screen); assertNull(vm.session) }
         }
@@ -100,8 +111,8 @@ class DetailScheduleFlowTest {
     @Test fun exactStartInvalidatesSelectionAndHomeTimeFilterDoesNotHideSchedule() = runTest(dispatcher) {
         val api = Catalog(); val vm = ready(api)
         vm.selectTimeWindow(6); assertTrue(vm.visibleShowtimes.isEmpty()); assertEquals(3, vm.scheduleSlots.size)
-        vm.chooseShowtime("available-$today"); vm.continueSchedule(); assertTrue(vm.ageSheet)
-        clock = 3_600_000L; vm.tickCatalogClock(); assertNull(vm.selectedShowtime); assertFalse(vm.ageSheet); assertEquals(0, api.calls); assertTrue(vm.scheduleSlots.isEmpty())
+        vm.chooseShowtime("available-$today"); assertNotNull(vm.selectedShowtime)
+        clock = 3_600_000L; vm.tickCatalogClock(); assertNull(vm.selectedShowtime); assertEquals(0, api.calls); assertTrue(vm.scheduleSlots.isEmpty())
     }
     @Test fun dayRolloverFromSummaryClearsSelectionAndReturnsToSchedule() = runTest(dispatcher) {
         val api = Catalog("P"); val vm = ready(api)
