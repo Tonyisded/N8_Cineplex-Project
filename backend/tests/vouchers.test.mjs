@@ -58,6 +58,9 @@ test("server revalidates first purchase and same-order reservation; voucher chec
           role: "CUSTOMER",
         }),
       },
+      showtime: {
+        findUnique: async () => ({ movie: { ageRating: "P" } }),
+      },
       order: {
         count: async ({ where }) => {
           assert.equal(where.userId, "owner");

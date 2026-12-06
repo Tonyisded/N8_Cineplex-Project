@@ -16,6 +16,7 @@ import android.nfc.Tag
 import android.nfc.tech.IsoDep
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Base64
 import android.view.Gravity
 import android.view.Surface
 import android.view.View
@@ -44,6 +45,8 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.nhom8.cineplex.data.CitizenIdAge
+import com.nhom8.cineplex.data.displayCalendarDate
+import com.nhom8.cineplex.data.vietnamDate
 import net.sf.scuba.smartcards.IsoDepCardService
 import org.jmrtd.BACKey
 import org.jmrtd.PACEKeySpec
@@ -51,6 +54,7 @@ import org.jmrtd.PassportService
 import org.jmrtd.lds.CardAccessFile
 import org.jmrtd.lds.PACEInfo
 import org.jmrtd.lds.icao.DG1File
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -69,7 +73,9 @@ class CitizenIdNfcActivity : ComponentActivity() {
     private var busy = false
     private var requestedPermission = false
     private var key: BACKey? = null
-    private var chipBirthDate: String? = null
+    private var chipBirthDateIso: String? = null
+    private var chipDg1Base64: String? = null
+    private var chipSodBase64: String? = null
     private var scanGeneration = 0
     private var screenGeneration = 0
     private var scanning = false
@@ -148,7 +154,7 @@ class CitizenIdNfcActivity : ComponentActivity() {
         val reviewing = reviewImage != null
         val side = if (step == Step.FRONT) "mặt trước" else "mặt sau"
         val title = when {
-            chipBirthDate != null -> "Đã đọc chip Căn cước"
+            chipBirthDateIso != null -> "Đã đọc chip Căn cước"
             step == Step.NFC -> "Áp thẻ để quét NFC"
             reviewing -> "Kiểm tra ảnh $side"
             else -> "Chụp $side thẻ Căn cước"
@@ -334,22 +340,23 @@ class CitizenIdNfcActivity : ComponentActivity() {
     }
 
     private fun showNfc(root: LinearLayout) {
-        val birthDate = chipBirthDate
-        if (birthDate != null) {
-            val minimumAge = intent.getIntExtra(EXTRA_MINIMUM_AGE, 0)
-            val age = intent.getStringExtra(EXTRA_SCREENING_DATE)?.let { CitizenIdAge.ageAt(birthDate, it) }
-            val underAge = age != null && minimumAge > 0 && age < minimumAge
+        val birthDateIso = chipBirthDateIso
+        val dg1 = chipDg1Base64
+        val sod = chipSodBase64
+        if (birthDateIso != null && dg1 != null && sod != null) {
+            val today = vietnamDate()
+            val age = CitizenIdAge.ageOnDate(birthDateIso, today)
+            val displayDob = runCatching { displayCalendarDate(birthDateIso) }.getOrDefault(birthDateIso)
             status.text = "Bạn có thể lấy thẻ ra."
-            val message = when {
-                underAge -> "Suất chiếu này dành cho khán giả từ đủ $minimumAge tuổi. Mời bạn chọn một phim phù hợp với độ tuổi của mình nhé."
-                age != null && minimumAge > 0 -> "Bạn đã đủ tuổi xem phim này. Vui lòng bấm Tiếp tục để chọn ghế."
-                else -> "Bấm Tiếp tục để kiểm tra độ tuổi cho suất chiếu."
-            }
-            add(root, label(message, 18f, ink, bold = true), 16)
-            add(root, button(if (underAge) "Về chọn phim khác" else "Tiếp tục", true) {
+            val ageLine = if (age != null) "\nĐộ tuổi hiện tại (UTC+7): $age tuổi" else ""
+            val message = "Ngày sinh trên chip: $displayDob$ageLine\n\nBấm Xác nhận để gửi máy chủ xác thực độ tuổi một lần cho tài khoản của bạn."
+            add(root, label(message, 17f, ink, bold = true), 16)
+            add(root, button("Xác nhận", true) {
                 setResult(RESULT_OK, Intent()
-                    .putExtra(EXTRA_BIRTH_DATE, birthDate)
-                    .putExtra(EXTRA_CHOOSE_ANOTHER, underAge))
+                    .putExtra(EXTRA_DG1_BASE64, dg1)
+                    .putExtra(EXTRA_SOD_BASE64, sod)
+                    .putExtra(EXTRA_BIRTH_DATE_ISO, birthDateIso)
+                    .putExtra(EXTRA_BIRTH_DATE, birthDateIso))
                 finish()
             }, 20)
             return
@@ -446,17 +453,35 @@ class CitizenIdNfcActivity : ComponentActivity() {
                 passport.sendSelectApplet(false)
                 passport.doBAC(key)
             }
-            val dob = passport.getInputStream(PassportService.EF_DG1, 224).use {
-                val chip = DG1File(it).mrzInfo
-                require(chip.documentCode == "ID" && chip.issuingState == "VNM")
+            val dg1Bytes = passport.getInputStream(PassportService.EF_DG1, 224).use { it.readBytes() }
+            val sodBytes = passport.getInputStream(PassportService.EF_SOD, 224).use { it.readBytes() }
+            val birthIso = try {
+                val chip = DG1File(ByteArrayInputStream(dg1Bytes)).mrzInfo
+                require((chip.documentCode == "ID" || chip.documentCode == "I<") && chip.issuingState == "VNM")
                 require(chip.documentNumber == key.documentNumber && chip.dateOfBirth == key.dateOfBirth)
-                chip.dateOfBirth
+                CitizenIdAge.resolveBirthDateIso(
+                    chip.dateOfBirth,
+                    chip.gender?.toString()?.take(1),
+                    chip.documentNumber,
+                    chip.optionalData1,
+                    vietnamDate(),
+                ) ?: error("Invalid chip DOB")
+            } catch (e: Exception) {
+                dg1Bytes.fill(0)
+                sodBytes.fill(0)
+                throw e
             }
+            val dg1B64 = Base64.encodeToString(dg1Bytes, Base64.NO_WRAP)
+            val sodB64 = Base64.encodeToString(sodBytes, Base64.NO_WRAP)
+            dg1Bytes.fill(0)
+            sodBytes.fill(0)
             runOnUiThread {
                 if (generation != scanGeneration || isFinishing) return@runOnUiThread
                 stopReader()
                 this@CitizenIdNfcActivity.key = null
-                chipBirthDate = dob
+                chipBirthDateIso = birthIso
+                chipDg1Base64 = dg1B64
+                chipSodBase64 = sodB64
                 render()
             }
         } catch (_: Exception) {
@@ -499,7 +524,9 @@ class CitizenIdNfcActivity : ComponentActivity() {
         cameraProvider?.unbindAll()
         discardPhoto()
         key = null
-        chipBirthDate = null
+        chipBirthDateIso = null
+        chipDg1Base64 = null
+        chipSodBase64 = null
         super.onDestroy()
     }
 
@@ -543,9 +570,9 @@ class CitizenIdNfcActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_BIRTH_DATE = "citizen_id_birth_date"
+        const val EXTRA_BIRTH_DATE_ISO = "citizen_id_birth_date_iso"
+        const val EXTRA_DG1_BASE64 = "citizen_id_dg1_base64"
+        const val EXTRA_SOD_BASE64 = "citizen_id_sod_base64"
         const val EXTRA_ERROR = "citizen_id_nfc_error"
-        const val EXTRA_MINIMUM_AGE = "citizen_id_minimum_age"
-        const val EXTRA_SCREENING_DATE = "citizen_id_screening_date"
-        const val EXTRA_CHOOSE_ANOTHER = "citizen_id_choose_another"
     }
 }

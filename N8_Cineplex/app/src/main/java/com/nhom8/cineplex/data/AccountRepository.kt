@@ -9,7 +9,7 @@ data class RegistrationResult(val email: String, val emailSent: Boolean, val mes
 interface AccountRepository {
     fun normalizeEmail(value: String) = value.trim().lowercase(Locale.ROOT)
     fun validate(form: AuthForm, signup: Boolean): Map<String, String>
-    suspend fun register(form: AuthForm): RegistrationResult
+    suspend fun register(form: AuthForm, cccd: CccdPayload? = null): RegistrationResult
     suspend fun login(form: AuthForm, staff: Boolean): LoginResult
     suspend fun restore(): Session? = null
     suspend fun me(): Session = throw ApiFailure("UNAVAILABLE", "Không đọc được profile.")
@@ -22,17 +22,29 @@ interface AccountRepository {
     suspend fun changeEmail(email: String, password: String?, idToken: String?): String = throw ApiFailure("UNAVAILABLE", "Chưa đổi được email.")
     suspend fun avatar(bytes: ByteArray, mime: String): Session = throw ApiFailure("UNAVAILABLE", "Chưa cập nhật được ảnh.")
     suspend fun deleteAvatar(): Session = throw ApiFailure("UNAVAILABLE", "Chưa xóa được ảnh.")
+    suspend fun verifyCccd(cccd: CccdPayload): Session = throw ApiFailure("UNAVAILABLE", "Chưa xác thực được CCCD.")
 }
 
 /** Explicit test adapter. The application never selects it on network failure. */
 class MockAccountAdapter(private val mock: MockAccountRepository) : AccountRepository {
+    private var activeEmail: String? = null
     override fun validate(form: AuthForm, signup: Boolean) = mock.validate(form, signup)
-    override suspend fun register(form: AuthForm): RegistrationResult {
-        delay(900); val errors = mock.register(form)
+    override suspend fun register(form: AuthForm, cccd: CccdPayload?): RegistrationResult {
+        delay(900); val errors = mock.register(form, cccd)
         if (errors.isNotEmpty()) throw ApiFailure("VALIDATION_ERROR", "Dữ liệu không hợp lệ.", errors)
         return RegistrationResult(normalizeEmail(form.email), true, "Hãy kiểm tra email để xác thực.")
     }
-    override suspend fun login(form: AuthForm, staff: Boolean): LoginResult { delay(900); return mock.login(form, staff) }
+    override suspend fun login(form: AuthForm, staff: Boolean): LoginResult {
+        delay(900)
+        val result = mock.login(form, staff)
+        if (result is LoginResult.Success) activeEmail = result.session.email
+        return result
+    }
+    override suspend fun verifyCccd(cccd: CccdPayload): Session {
+        delay(300)
+        val email = activeEmail ?: throw ApiFailure("AUTH_REQUIRED", "Vui lòng đăng nhập.")
+        return mock.verifyCccd(email, cccd)
+    }
 }
 
 fun validateAuth(form: AuthForm, signup: Boolean): Map<String, String> = buildMap {

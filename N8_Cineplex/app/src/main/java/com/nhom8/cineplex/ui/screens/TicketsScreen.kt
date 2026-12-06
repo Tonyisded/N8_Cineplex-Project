@@ -129,7 +129,7 @@ fun TicketsScreen(vm: CineplexViewModel, state: TicketsState?) {
         TopAppBar(title = { Text(if (selected == null) "Vé của tôi" else "Chi tiết vé", fontWeight = FontWeight.Bold) },
             navigationIcon = { if (selected != null) IconButton(state::closeTicket, Modifier.size(48.dp).testTag("ticket-detail-back").semantics { contentDescription = "Quay lại vé của tôi" }) { CineplexIcon("back", Modifier.size(28.dp).testTag("ticket-detail-back-icon"), color = C.Primary) } },
             actions = { TextButton({ if (selected == null) state.load() else state.openTicket(selected.id) }, enabled = !state.busy) { Text("Tải lại") } })
-    }, bottomBar = { CustomerNavigation(3, vm::back, vm::account, vm::coming, vm::tickets, vm::vouchers) }) { padding ->
+    }, bottomBar = { CustomerNavigation(3, vm::back, vm::account, vm::coming, vm::tickets, vm::vouchers, accountAlert = vm.session?.needsCccdVerification == true) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.error.isNotBlank()) Text(state.error, color = C.Error)

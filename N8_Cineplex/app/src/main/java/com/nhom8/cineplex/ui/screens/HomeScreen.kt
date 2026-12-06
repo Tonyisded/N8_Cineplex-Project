@@ -9,9 +9,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import com.nhom8.cineplex.ui.CineplexViewModel
@@ -36,6 +38,32 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                             Text("Hôm nay, bạn muốn xem gì?",style = MaterialTheme.typography.headlineMedium)
                         }
                         SearchField(vm.query,{ vm.query = it })
+                        if (vm.session?.needsCccdVerification == true) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFFEF2F2),
+                                border = BorderStroke(1.5.dp, C.Error),
+                                modifier = Modifier.fillMaxWidth().testTag("home-cccd-banner")
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Chưa xác thực độ tuổi (CCCD)", color = C.Error, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Hiện bạn chỉ đặt được phim nhãn P. Các phim khác đang bị khóa cho tới khi bạn quét chip CCCD một lần.",
+                                        color = C.Text,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = vm::openCccdVerifySheet,
+                                            colors = ButtonDefaults.buttonColors(containerColor = C.Error),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.testTag("home-cccd-verify-btn")
+                                        ) { Text("Xác thực ngay", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                                        TextButton(onClick = vm::account) { Text("Vào Tài khoản", color = C.Error) }
+                                    }
+                                }
+                            }
+                        }
                         if (vm.discover) {
                             Text("Khám phá theo thể loại",style = MaterialTheme.typography.titleMedium)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),modifier = Modifier.testTag("discover-genres")) {
@@ -57,8 +85,9 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                     CinemaBanner(browse = { scope.launch { val last = grid.layoutInfo.totalItemsCount - 1; if (last >= 0) grid.animateScrollToItem((if (vm.soon) 2 else 3).coerceAtMost(last)) } })
                 }
                 items(filtered,key = { it.id }) { movie ->
-                    if (vm.soon || (vm.discover && movie.soon)) ComingSoonCard(movie,{ vm.openMovie(movie) },{ vm.openTrailer(movie) })
-                    else MovieScheduleCard(movie,vm.slotsFor(movie.id),{ vm.openMovie(movie) },{ vm.openTrailer(movie) },vm::showSlot)
+                    val access = vm.movieBookingAccess(movie)
+                    if (vm.soon || (vm.discover && movie.soon)) ComingSoonCard(movie,{ vm.openMovie(movie) },{ vm.openTrailer(movie) }, access)
+                    else MovieScheduleCard(movie,vm.slotsFor(movie.id),{ vm.openMovie(movie) },{ vm.openTrailer(movie) },vm::showSlot, access)
                 }
                 if (vm.soon || vm.discover) {
                     if (vm.soonLoading) item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Muted("Đang tải phim…") } }
@@ -92,10 +121,18 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
             if (vm.scheduleChecking) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().testTag("home-showtime-checking"))
             }
-            CustomerNavigation(if(vm.discover) 1 else 0, { vm.openHome(); scope.launch { grid.animateScrollToItem(0) } }, vm::account, { vm.openDiscover() }, vm::tickets, vm::vouchers)
+            CustomerNavigation(
+                if(vm.discover) 1 else 0,
+                { vm.openHome(); scope.launch { grid.animateScrollToItem(0) } },
+                vm::account,
+                { vm.openDiscover() },
+                vm::tickets,
+                vm::vouchers,
+                accountAlert = vm.session?.needsCccdVerification == true
+            )
         }
     }
-    if (vm.ageSheet) vm.movie?.let { AgeConfirmationSheet(vm, it) }
+    if (vm.cccdVerifySheet) CccdVerificationSheet(vm)
 }
 
 @Composable

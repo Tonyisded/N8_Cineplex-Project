@@ -30,7 +30,7 @@ class CatalogPreviewTest {
         }
         val vm = CineplexViewModel(MockAccountAdapter(MockAccountRepository()), catalog, { "2026-10-13" }, { 0L })
         vm.update(AuthForm(email = "user@cineplex.test", password = "123456")); vm.submit(); advanceUntilIdle()
-        vm.showSlot(chosen); vm.onNfcAgeRead("100101"); advanceUntilIdle()
+        vm.showSlot(chosen); advanceUntilIdle()
         assertEquals(Screen.SEAT_SUMMARY, vm.screen)
         assertEquals(chosen.id, vm.selectedShowtime?.id)
         assertEquals(Screen.HOME, vm.seatReturnScreen)
@@ -38,7 +38,7 @@ class CatalogPreviewTest {
         assertEquals(Screen.HOME, vm.screen)
         assertNull(vm.selectedShowtime)
         fresh = chosen.copy(availableSeats = 0)
-        vm.showSlot(chosen); vm.onNfcAgeRead("100101"); advanceUntilIdle()
+        vm.showSlot(chosen); advanceUntilIdle()
         assertEquals(Screen.HOME, vm.screen)
         assertNull(vm.selectedShowtime)
         assertEquals("Suất chiếu không còn khả dụng", vm.notice?.title)

@@ -67,11 +67,6 @@ class DetailScheduleUiTest {
         compose.onNodeWithTag("schedule-slot-week6-slot").assertWidthIsAtLeast((96 * compose.activity.resources.configuration.fontScale).dp)
         screenshot("week6-schedules")
         selectAndContinue()
-        compose.runOnUiThread { vm.onNfcAgeRead("120101") }
-        compose.onNodeWithText("Bạn chưa đủ tuổi xem phim này").assertExists()
-        compose.onNodeWithText("Quay lại").performClick()
-        compose.onNodeWithTag("continue-showtime").performClick()
-        compose.runOnUiThread { vm.onNfcAgeRead("100101") }
         compose.waitUntil(10_000) { vm.screen == Screen.SEAT_SUMMARY }
         compose.onNodeWithText("N8 Cineplex · Cinema 1").assertExists()
         compose.onNodeWithText("Landmark 81",substring = true).assertDoesNotExist()
@@ -111,10 +106,9 @@ class DetailScheduleUiTest {
         compose.onNodeWithTag("continue-showtime").assertIsNotEnabled()
         screenshot("week6-empty")
     }
-    @Test fun canceledSelectionIsRejectedAfterAgeConfirmation() {
-        selectAndContinue()
+    @Test fun canceledSelectionIsRejectedAfterShowtimeValidation() {
         compose.runOnUiThread { canceled = true }
-        compose.runOnUiThread { vm.onNfcAgeRead("100101") }
+        selectAndContinue()
         compose.waitUntil(10_000) { vm.notice != null }
         assertEquals(Screen.SHOWTIMES, vm.screen)
         assertNull(vm.selectedShowtime)

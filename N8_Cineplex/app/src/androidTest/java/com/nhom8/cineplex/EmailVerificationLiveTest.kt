@@ -20,7 +20,7 @@ class EmailVerificationLiveTest {
   compose.runOnUiThread {vm=CineplexViewModel(repo,ApiCatalogRepository())}
   compose.setContent {CineplexMockTheme {CineplexApp(vm)}}
   compose.waitUntil(30000){!vm.loading}
-  compose.runOnIdle {vm.navigate(Screen.SIGNUP);vm.update(AuthForm("Email verification test",email,password,password,true));vm.submit()}
+  compose.runOnIdle {vm.navigate(Screen.SIGNUP);vm.update(AuthForm("Email verification test",email,password,password,true));vm.toggleDeferSignupCccd(true);vm.submit()}
   compose.waitUntil(60000){vm.screen==Screen.VERIFY_EMAIL&&!vm.loading}
   assertNull(vm.session);assertTrue(vm.movies.isEmpty())
   compose.runOnIdle {vm.verificationLogin();vm.update(vm.form.copy(password=password));vm.submit()}
