@@ -18,7 +18,7 @@ data class Session(
     val needsCccdVerification: Boolean
         get() = role == Role.CUSTOMER && (cccdVerifiedAt.isNullOrBlank() || birthDate.isNullOrBlank())
 }
-data class CccdPayload(val dg1: String, val sod: String, val birthDateIso: String) {
+data class CccdPayload(val verificationToken: String, val birthDateIso: String) {
     override fun toString() = "CccdPayload(<redacted>)"
 }
 sealed interface MovieBookingAccess {

@@ -52,7 +52,7 @@ class CccdAccountUiTest {
         compose.onNodeWithTag("profile-age").assertDoesNotExist()
 
         // Complete CCCD verification (born 2008-12-06 -> 18 years old on 2026-12-06)
-        compose.runOnUiThread { vm.submitAccountCccd(CccdPayload("dg1-ui", "sod-ui", "2008-12-06")) }
+        compose.runOnUiThread { vm.submitAccountCccd(CccdPayload("cccd-token-ui", "2008-12-06")) }
         compose.waitUntil(5_000) { vm.session?.needsCccdVerification == false }
         compose.runOnUiThread { vm.dismissNotice() }
 

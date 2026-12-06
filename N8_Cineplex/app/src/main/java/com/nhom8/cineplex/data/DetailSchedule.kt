@@ -71,8 +71,8 @@ object CitizenIdAge {
         }
 
         val cleanDoc = docNumber?.replace("<", "")?.trim()
-        val cleanOpt = optionalData1?.replace("<", "")?.trim()
-        val id12 = cleanOpt?.takeIf { Regex("^\\d{12}$").matches(it) && (cleanDoc.isNullOrBlank() || it.endsWith(cleanDoc)) }
+        val optMatch = optionalData1?.trim()?.let { Regex("^(\\d{12})(?:<<\\d|<{0,3})$").matchEntire(it) }
+        val id12 = optMatch?.groupValues?.get(1)?.takeIf { cleanDoc.isNullOrBlank() || it.endsWith(cleanDoc) }
         var resolved = id12?.let { tryCentury(it[3], it.substring(4, 6)) }
         if (resolved == null && cleanDoc != null && Regex("^\\d{9}$").matches(cleanDoc)) {
             resolved = tryCentury(cleanDoc[0], cleanDoc.substring(1, 3))
