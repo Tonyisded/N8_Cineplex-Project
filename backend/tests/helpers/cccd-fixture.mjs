@@ -146,6 +146,7 @@ export function buildDg1({
   issuer = "VNM",
   nationality = "VNM",
   docCode = "ID",
+  opt1CheckDigit = true,
 } = {}) {
   const year = Number(birthDate.slice(0, 4));
   const yy = birthDate.slice(2, 4);
@@ -156,7 +157,8 @@ export function buildDg1({
   const id12 = `${province}${g}${yy}${random6}`;
   const doc9 = id12.slice(3);
   const dob6 = `${yy}${mm}${dd}`;
-  const line1 = `${docCode}${issuer}${doc9}${checkDigit(doc9)}${id12}<<<`;
+  const opt1Suffix = opt1CheckDigit ? `<<${checkDigit(id12)}` : "<<<";
+  const line1 = `${docCode}${issuer}${doc9}${checkDigit(doc9)}${id12}${opt1Suffix}`;
   const opt2 = "<<<<<<<<<<<";
   const line2Prefix = `${dob6}${checkDigit(dob6)}${sex}${expiryYYMMDD}${checkDigit(expiryYYMMDD)}${nationality}${opt2}`;
   const composite = checkDigit(
@@ -323,8 +325,15 @@ export function buildCccdFixture({
   includeDg13 = false,
   includeDg15 = true,
   aaAlgorithm = "rsa-sha256",
+  opt1CheckDigit = true,
 } = {}) {
-  const dg1 = buildDg1({ birthDate, expiryYYMMDD, sex, random6 });
+  const dg1 = buildDg1({
+    birthDate,
+    expiryYYMMDD,
+    sex,
+    random6,
+    opt1CheckDigit,
+  });
   const dg1Bytes = dg1Override ?? dg1.bytes;
   const dg2 = buildDg2({ format: dg2Format });
   const dg13Bytes = includeDg13 ? buildDg13(dg1.id12) : null;

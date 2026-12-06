@@ -100,10 +100,32 @@ test("CccdService verifies Passive Auth + Active Auth across RSA-PKCS1, RSA-PSS,
       now,
     );
     assert.equal(result.birthDate, "2008-12-06", algorithm);
+    assert.equal(result.id12, fx.id12, algorithm);
+    assert.equal(result.canonicalId, fx.id12, algorithm);
     assert.equal(result.activeAuthVerified, true, algorithm);
     assert.equal(result.dg2ImageFormat, "jp2", algorithm);
     assert.match(result.cccdHash, /^[a-f0-9]{64}$/, algorithm);
   }
+
+  // Also verify legacy opt1 '<<<' format without position-30 check digit still resolves full 12-digit ID
+  const legacyOpt1 = buildCccdFixture({
+    birthDate: "2006-03-15",
+    random6: "555666",
+    opt1CheckDigit: false,
+  });
+  const legacyRes = svc.verifyChip(
+    {
+      dg1: legacyOpt1.dg1,
+      dg2: legacyOpt1.dg2,
+      dg15: legacyOpt1.dg15,
+      sod: legacyOpt1.sod,
+      aaSignature: legacyOpt1.signChallenge(challenge),
+      challenge,
+    },
+    now,
+  );
+  assert.equal(legacyRes.id12, legacyOpt1.id12);
+  assert.equal(legacyRes.canonicalId, legacyOpt1.id12);
 });
 
 test("CccdService verifies Active Authentication for RSA ISO 9796-2 (SHA-1 & SHA-256), ECDSA (P1363 & DER), and enforces anti-downgrade", () => {

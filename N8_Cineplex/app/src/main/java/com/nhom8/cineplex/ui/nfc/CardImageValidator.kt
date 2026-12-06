@@ -427,6 +427,15 @@ object CardImageValidator {
         .replace('G', '6')
         .replace('B', '8')
 
+    fun extractId12FromOpt1(opt1: String?): String? {
+        val raw = opt1?.trim()?.uppercase(Locale.ROOT) ?: return null
+        val m = Regex("^(\\d{12})(?:<<(\\d)|<{0,3})$").matchEntire(raw) ?: return null
+        val id12 = m.groupValues[1]
+        val check = m.groupValues[2]
+        if (check.isNotEmpty() && icaoCheckDigit(id12)?.toString() != check) return null
+        return id12
+    }
+
     fun parseBackCard(
         ocrText: String,
         qrRaw: String?,
@@ -513,8 +522,8 @@ object CardImageValidator {
             icaoCheckDigit(expiry6)?.toString() != expiryCheck
         ) {
             return ValidationResult.Rejected(
-                "BACK_MRZ_CHECKSUM",
-                "Mã kiểm tra MRZ mặt sau không khớp (ảnh có thể bị mờ hoặc lóa). Vui lòng chụp lại mặt sau."
+                "BACK_MRZ_FIELD_CHECKSUM",
+                "Mã kiểm tra số thẻ / ngày sinh / ngày hết hạn trên MRZ mặt sau không khớp (ảnh có thể bị mờ hoặc lóa). Vui lòng chụp lại."
             )
         }
 
@@ -548,11 +557,17 @@ object CardImageValidator {
             }
         }
 
+        // Real Vietnamese CCCD line 1 ends with "<<C" where C = icaoCheckDigit(id12).
+        // Support both "<<C" (standard real VN CCCD) and "<<<" (filler-only variant),
+        // requiring an exact match on the ICAO 9303 composite check digit.
         val verifiedId12 = candidateIds.firstOrNull { cand ->
-            val opt1Norm = "${cand}<<<"
-            opt2Candidates.any { opt2 ->
-                val compositeInput = doc9 + docCheck + opt1Norm + dob6 + dobCheck + expiry6 + expiryCheck + opt2
-                icaoCheckDigit(compositeInput)?.toString() == compositeCheck
+            val id12Chk = icaoCheckDigit(cand) ?: return@firstOrNull false
+            val opt1Variants = listOf("${cand}<<$id12Chk", "${cand}<<<")
+            opt1Variants.any { opt1Norm ->
+                opt2Candidates.any { opt2 ->
+                    val compositeInput = doc9 + docCheck + opt1Norm + dob6 + dobCheck + expiry6 + expiryCheck + opt2
+                    icaoCheckDigit(compositeInput)?.toString() == compositeCheck
+                }
             }
         }
 
@@ -564,8 +579,8 @@ object CardImageValidator {
                 )
             } else {
                 ValidationResult.Rejected(
-                    "BACK_MRZ_CHECKSUM",
-                    "Mã kiểm tra tổng hợp 3 dòng MRZ mặt sau không khớp. Vui lòng chụp lại rõ cả 3 dòng ký tự."
+                    "BACK_MRZ_COMPOSITE_CHECKSUM",
+                    "Mã kiểm tra tổng hợp cuối dòng 2 MRZ mặt sau không khớp. Vui lòng chụp lại rõ cả 3 dòng ký tự."
                 )
             }
         }
@@ -655,7 +670,7 @@ object CardImageValidator {
         chipBirthDateIso: String,
         chipSex: String?,
     ): ValidationResult<Unit> {
-        val cleanChipId12 = chipId12?.replace("<", "")?.trim()?.takeIf { Regex("^\\d{12}$").matches(it) }
+        val cleanChipId12 = extractId12FromOpt1(chipId12)
         val idOk = if (cleanChipId12 != null) {
             cleanChipId12 == front.id12 && cleanChipId12 == back.id12
         } else {

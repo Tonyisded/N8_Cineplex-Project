@@ -1,5 +1,15 @@
 # N8 Cineplex — Master Plan
 
+## Bản vá v1.14 (versionCode 15): sửa chuẩn `<<C` cuối dòng 1 MRZ CCCD Việt Nam trên cả Backend và Android (2026-12-06)
+
+<!-- CCCD_VN_OPT1_CHECKDIGIT_V114_20261206 -->
+Từ ảnh chụp thực tế thẻ CCCD gắn chip Việt Nam, phát hiện dòng 1 MRZ kết thúc bằng `<<` kèm chữ số kiểm lỗi ICAO của dãy 12 số (`<12 số><<C`, tổng 30 ký tự) thay vì `<<<`. Cách ép cứng `<<<` ở bản `v1.12`/`v1.13` làm lệch mã kiểm tra tổng hợp cuối dòng 2 trên khoảng 90% thẻ thật (mọi thẻ có chữ số kiểm lỗi 12 số khác `0`), đồng thời khiến 3 chỗ đọc `optionalData1` trên chip (`backend/src/auth/cccd.ts`, `CardImageValidator.matchChipWithCards`, `DetailSchedule.kt`) đọc hụt 12 số. Đã sửa đồng bộ cả backend lẫn Android và phát hành `v1.14 (versionCode 15)` lên VPS `18.143.100.43`:
+
+1. Backend (`backend/src/auth/cccd.ts`): cập nhật `parseDg1` nhận cả `<12 số><<C` (kiểm tra khớp `icaoCheckDigit(id12) == C`) lẫn `<12 số><<<` để `canonicalId` và `cccd_hash` luôn thống nhất 12 số giữa Bước 2 `precheck` và Bước 3 `chip`. Bổ sung thêm nhánh bù `n - recovered` chuẩn ISO/IEC 9796-2 RSA trong `verifyActiveAuthentication` cho chip thật.
+2. Android (`CardImageValidator.kt`, `DetailSchedule.kt`, `CitizenIdNfcActivity.kt`, `build.gradle.kts`): hỗ trợ chuẩn `<12 số><<C` và `<12 số><<<` khi tính mã tổng hợp dòng 2 và khi đối chiếu chip NFC; chỉnh khung trắng dẫn hướng trên camera về đúng tỷ lệ thẻ nằm ngang (`1.586:1`); chạy kiểm tra sự tồn tại của thẻ song song với đánh giá chất lượng ảnh để khi chụp góc bàn trống không có thẻ thì báo rõ không tìm thấy thẻ CCCD thay vì báo nhầm lý do.
+
+Kiểm chứng và phát hành: Backend đạt `build`, `typecheck`, `format:check` và `161/161` unit test (bổ sung test định dạng `<12 số><<C` và `<<<`); Android đạt `106/106` unit test, `assembleDebug`, `assembleDebugAndroidTest` và `lintDebug`, SHA-256 của APK `v1.14` là `c384a796d56ae547952e6bf27c4599333e69fd4e726805b99b7d16aa601b4aba`. Trên VPS đã sao lưu `auth.before-v1.14-20261206.env`, tag `n8-cineplex-api:before-v1.14-20261206`, deploy delta `cccd.js` (SHA-256 runtime khớp local `6e629d9edaaa4d82243b9a1293b9c691a339d2e25b2804b135780ef33240f0f7`, giữ nguyên `config.proxy-base.js`), cài `N8-Cineplex-v15-c384a796d56ae547.apk`, nâng `ANDROID_MIN_VERSION_CODE=15`, reload Nginx và xác nhận `v14` nhận `426`, `v15` nhận `200`, tải công khai khớp SHA-256.
+
 ## Bản vá Android v1.13 (versionCode 14): sửa đọc MRZ mặt sau với ML Kit và cố định nút bấm màn CCCD (2026-12-06)
 
 <!-- CCCD_ANDROID_V113_MRZ_UI_FIX_20261206 -->

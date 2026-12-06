@@ -15,12 +15,13 @@ class CardImageValidatorTest {
         sex: Char = 'M',
         expiry6: String = "331206",
         nameLine: String = "NGUYEN<<VAN<AN<<<<<<<<<<<<<<<<",
+        withOpt1CheckDigit: Boolean = true,
     ): String {
         val doc9 = id12.substring(3)
         val docCheck = CardImageValidator.icaoCheckDigit(doc9)!!
         val dobCheck = CardImageValidator.icaoCheckDigit(dob6)!!
         val expCheck = CardImageValidator.icaoCheckDigit(expiry6)!!
-        val opt1 = "${id12}<<<"
+        val opt1 = if (withOpt1CheckDigit) "${id12}<<${CardImageValidator.icaoCheckDigit(id12)!!}" else "${id12}<<<"
         val opt2 = "<<<<<<<<<<<"
         val line1 = "IDVNM$doc9$docCheck$opt1"
         val compositeInput = "$doc9$docCheck$opt1$dob6$dobCheck$expiry6$expCheck$opt2"
@@ -114,7 +115,7 @@ class CardImageValidatorTest {
         val flippedLast = if (lastChar == '0') '1' else '0'
         val badCompositeMrz = goodMrz.lines()[0] + "\n" + goodMrz.lines()[1].dropLast(1) + flippedLast + "\n" + goodMrz.lines()[2]
         val badComposite = CardImageValidator.parseBackCard(badCompositeMrz, null, faceCount = 0, todayVietnamIso = today)
-        assertEquals("BACK_MRZ_CHECKSUM", (badComposite as ValidationResult.Rejected).code)
+        assertEquals("BACK_MRZ_COMPOSITE_CHECKSUM", (badComposite as ValidationResult.Rejected).code)
 
         // Expired card (expired 2026-12-05 when today is 2026-12-06)
         val expiredMrz = buildValidMrz(expiry6 = "261205")
@@ -172,7 +173,17 @@ class CardImageValidatorTest {
         val nameBad = CardImageValidator.matchFrontAndBack(frontA, backWrongName)
         assertEquals("FRONT_BACK_NAME_MISMATCH", (nameBad as ValidationResult.Rejected).code)
 
-        // 3-way check: tapping chip A passes, tapping chip B fails
+        // 3-way check: tapping chip A (both <<C and <<< opt1 formats) passes, tapping chip B fails
+        val id12ChkA = CardImageValidator.icaoCheckDigit("079208012345")!!
+        assertTrue(
+            CardImageValidator.matchChipWithCards(
+                frontA, backA,
+                chipDoc9 = "208012345",
+                chipId12 = "079208012345<<$id12ChkA",
+                chipBirthDateIso = "2008-12-06",
+                chipSex = "M",
+            ) is ValidationResult.Ok
+        )
         assertTrue(
             CardImageValidator.matchChipWithCards(
                 frontA, backA,
@@ -230,6 +241,18 @@ class CardImageValidatorTest {
         val wrongDigit = if (compositeDigit == '0') '1' else '0'
         val badShortLine2 = line2Prefix + "<".repeat(9) + wrongDigit
         val badRes = CardImageValidator.parseBackCard("$line1\n$badShortLine2\n$line3", null, 0, today)
-        assertEquals("BACK_MRZ_CHECKSUM", (badRes as ValidationResult.Rejected).code)
+        assertEquals("BACK_MRZ_COMPOSITE_CHECKSUM", (badRes as ValidationResult.Rejected).code)
+
+        // 6. Both real VN "<<C" (non-zero C) and legacy "<<<" opt1 formats parse cleanly
+        val vnRealStyle = buildValidMrz(id12 = "079208012345", withOpt1CheckDigit = true)
+        assertNotEquals('0', vnRealStyle.lines()[0].last()) // ensures non-zero id12 check digit
+        assertTrue(CardImageValidator.parseBackCard(vnRealStyle, null, 0, today) is ValidationResult.Ok)
+
+        val legacyFillerStyle = buildValidMrz(id12 = "079208012345", withOpt1CheckDigit = false)
+        assertTrue(CardImageValidator.parseBackCard(legacyFillerStyle, null, 0, today) is ValidationResult.Ok)
+
+        // 7. Empty corner / desk photo with no MRZ returns BACK_MRZ_NOT_FOUND
+        val emptyDesk = CardImageValidator.parseBackCard("", null, 0, today)
+        assertEquals("BACK_MRZ_NOT_FOUND", (emptyDesk as ValidationResult.Rejected).code)
     }
 }

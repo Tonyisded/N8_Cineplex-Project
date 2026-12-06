@@ -425,10 +425,24 @@ class CitizenIdNfcActivity : ComponentActivity() {
             }
             val view = PreviewView(this).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
             frame.addView(view, FrameLayout.LayoutParams(-1, -1))
-            frame.addView(View(this).apply {
+            // Landscape ID-1 card aspect ratio (85.6 x 53.98 mm ~= 1.586:1) centered in preview
+            val guideOverlay = View(this).apply {
                 background = shape(Color.TRANSPARENT, 12, Color.WHITE)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(18), dp(22), dp(18), dp(22)) })
+            }
+            frame.addView(
+                guideOverlay,
+                FrameLayout.LayoutParams(dp(280), dp(176)).apply { gravity = Gravity.CENTER }
+            )
+            frame.post {
+                val availW = (frame.width - dp(28)).coerceAtLeast(dp(180))
+                val availH = (frame.height - dp(28)).coerceAtLeast(dp(120))
+                val targetW = minOf(availW.toFloat(), availH * 1.586f).roundToInt()
+                val targetH = (targetW / 1.586f).roundToInt()
+                guideOverlay.layoutParams = FrameLayout.LayoutParams(targetW, targetH).apply {
+                    gravity = Gravity.CENTER
+                }
+            }
             action = button("Chụp $side", true, ::captureSide).apply { isEnabled = false }
             if (step == Step.BACK) {
                 secondaryBtn = button("Mặt trước", false) {
@@ -585,21 +599,26 @@ class CitizenIdNfcActivity : ComponentActivity() {
                 fullBitmap = withContext(Dispatchers.Default) { decodeUprightBitmap(file, maxDimension = 1600) }
                 val bmp = fullBitmap ?: throw ApiFailure("DECODE_ERROR", "Không đọc được ảnh vừa chụp. Vui lòng chụp lại.")
 
-                // 1. Photo quality gate (resolution, glare, dark, Laplacian blur)
+                // 1. Run quality metrics + ML Kit OCR / QR / Face Detection together so empty
+                // corners/desks report "card not found" accurately rather than confusing blur text.
                 val quality = withContext(Dispatchers.Default) { CardImageValidator.checkPhotoQuality(bmp) }
-                if (quality is ValidationResult.Rejected) {
-                    rejectPhoto(quality.message)
-                    return@launch
-                }
-
-                // 2. ML Kit OCR + QR Barcode + Face Detection
                 val inputImage = InputImage.fromBitmap(bmp, 0)
                 val (ocrText, qrRaw, faces) = runCardAnalyzers(inputImage)
 
                 if (step == Step.FRONT) {
                     val frontRes = CardImageValidator.parseFrontCard(ocrText, qrRaw, faces.size, vietnamDate())
                     if (frontRes is ValidationResult.Rejected) {
-                        rejectPhoto(frontRes.message)
+                        val msg = if (frontRes.code == "NOT_VN_CCCD" && quality is ValidationResult.Rejected && quality.code != "LOW_RESOLUTION") {
+                            "Không nhận diện được thẻ CCCD Việt Nam trong khung hình (hoặc ảnh bị mờ/tối/lóa). Hãy đặt thẳng mặt trước thẻ vào giữa khung trắng."
+                        } else {
+                            frontRes.message
+                        }
+                        rejectPhoto(msg)
+                        return@launch
+                    }
+                    // Portrait quality matters on Step 1 for 1:1 matching with chip EF.DG2
+                    if (quality is ValidationResult.Rejected) {
+                        rejectPhoto(quality.message)
                         return@launch
                     }
                     val frontData = (frontRes as ValidationResult.Ok).value
@@ -630,8 +649,17 @@ class CitizenIdNfcActivity : ComponentActivity() {
                     if (backRes is ValidationResult.Rejected) {
                         if (backRes.code == "CCCD_EXPIRED") {
                             fatalCardError = true
+                            rejectPhoto(backRes.message)
+                            return@launch
                         }
-                        rejectPhoto(backRes.message)
+                        val msg = when {
+                            backRes.code == "WRONG_SIDE_FRONT" -> backRes.message
+                            backRes.code == "BACK_MRZ_NOT_FOUND" ->
+                                "Không thấy mặt sau thẻ CCCD trong khung hình (không đọc được 3 dòng ký tự MRZ). Hãy đặt thẳng mặt sau thẻ vào khung trắng rồi chụp lại."
+                            quality is ValidationResult.Rejected -> quality.message
+                            else -> backRes.message
+                        }
+                        rejectPhoto(msg)
                         return@launch
                     }
                     val backData = (backRes as ValidationResult.Ok).value

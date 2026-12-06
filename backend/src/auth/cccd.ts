@@ -407,7 +407,13 @@ export function parseDg1(
     fail("CCCD_INVALID_MRZ", "Mã kiểm tra tổng hợp MRZ của CCCD không khớp.");
   }
 
-  const id12Match = /^(\d{12})<{0,3}$/.exec(opt1);
+  const id12Match = /^(\d{12})(?:<<(\d)|<{0,3})$/.exec(opt1);
+  if (id12Match?.[2] && String(icaoCheckDigit(id12Match[1])) !== id12Match[2]) {
+    fail(
+      "CCCD_INVALID_MRZ",
+      "Mã kiểm tra số định danh 12 chữ số trên MRZ của CCCD không khớp.",
+    );
+  }
   const id12 =
     id12Match && id12Match[1].slice(3) === docNumber ? id12Match[1] : null;
   const todayUtc7 = businessDate(now);
@@ -555,6 +561,28 @@ export function verifyActiveAuthentication(
         "CCCD_AA_FAILED",
         "Xác thực chip thật (Active Authentication RSA) thất bại.",
       );
+    }
+    // ISO/IEC 9796-2 Scheme 1: some RSA chips emit complement representative (n - F)
+    if (recovered.length >= 32 && recovered[0] !== 0x6a) {
+      try {
+        const jwk = pubKey.export({ format: "jwk" }) as { n?: string };
+        if (jwk.n) {
+          const modBuf = Buffer.from(jwk.n, "base64url");
+          const nBig = BigInt(`0x${modBuf.toString("hex")}`);
+          const rBig = BigInt(`0x${recovered.toString("hex")}`);
+          if (rBig > 0n && rBig < nBig) {
+            const altHex = (nBig - rBig)
+              .toString(16)
+              .padStart(recovered.length * 2, "0");
+            const altBuf = Buffer.from(altHex, "hex");
+            if (altBuf[0] === 0x6a) {
+              recovered = altBuf;
+            }
+          }
+        }
+      } catch {
+        // Fall through to validation check below
+      }
     }
     const k = recovered.length;
     if (k < 32 || recovered[0] !== 0x6a) {
