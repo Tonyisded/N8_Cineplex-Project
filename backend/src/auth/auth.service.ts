@@ -14,17 +14,32 @@ import { OAuth2Client } from "google-auth-library";
 import { PrismaService } from "../prisma.service.js";
 import type { User } from "../generated/prisma/client.js";
 import { MailService } from "./mail.service.js";
-import type { ChangeEmailDto, LoginDto, RegisterDto } from "./dto.js";
+import { CccdSessionService } from "./cccd-session.service.js";
+import { ageInVietnam, birthDateIso } from "./age-policy.js";
+import type {
+  CccdVerificationDto,
+  ChangeEmailDto,
+  LoginDto,
+  RegisterDto,
+} from "./dto.js";
 
-export const profile = (u: User) => ({
-  id: u.id,
-  email: u.email,
-  fullName: u.fullName,
-  avatarUrl: u.avatarUrl,
-  role: u.role,
-  emailVerifiedAt: u.emailVerifiedAt,
-  hasPassword: u.passwordHash !== null,
-});
+export const profile = (u: User, now = new Date()) => {
+  const birthDate = u.role === "CUSTOMER" ? birthDateIso(u.birthDate) : null;
+  const cccdVerifiedAt = u.role === "CUSTOMER" ? u.cccdVerifiedAt : null;
+  return {
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    avatarUrl: u.avatarUrl,
+    role: u.role,
+    emailVerifiedAt: u.emailVerifiedAt,
+    birthDate,
+    cccdVerifiedAt,
+    age: birthDate && cccdVerifiedAt ? ageInVietnam(birthDate, now) : null,
+    serverTime: now.toISOString(),
+    hasPassword: u.passwordHash !== null,
+  };
+};
 const failure = (code: string, message: string) => ({ code, message });
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 type Purpose = "access" | "refresh" | "verify" | "reset" | "change-email";
@@ -44,6 +59,7 @@ export class AuthService {
     private readonly db: PrismaService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
+    private readonly cccdSessions?: CccdSessionService,
   ) {}
   private secret(p: Purpose) {
     return this.config.getOrThrow<string>(
@@ -174,22 +190,74 @@ export class AuthService {
       }),
     );
   }
+  private requireCccdSessions() {
+    if (!this.cccdSessions) {
+      throw new ServiceUnavailableException(
+        failure(
+          "CCCD_SERVICE_UNAVAILABLE",
+          "Dịch vụ xác thực CCCD chưa sẵn sàng.",
+        ),
+      );
+    }
+    return this.cccdSessions;
+  }
   async register(input: RegisterDto) {
+    const now = new Date();
+    const reserved = input.cccdVerificationToken
+      ? this.requireCccdSessions().reserveVerificationToken(
+          input.cccdVerificationToken,
+          "SIGNUP",
+        )
+      : null;
     let u: User;
     try {
+      if (reserved) {
+        const existingCccd = await this.db.user.findUnique({
+          where: { cccdHash: reserved.cccdHash },
+        });
+        if (existingCccd)
+          throw new ConflictException(
+            failure(
+              "CCCD_ALREADY_USED",
+              "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
+            ),
+          );
+      }
       u = await this.db.user.create({
         data: {
           email: input.email,
           fullName: input.fullName,
           passwordHash: await argon2.hash(input.password),
           role: "CUSTOMER",
+          ...(reserved
+            ? {
+                birthDate: new Date(`${reserved.birthDate}T00:00:00.000Z`),
+                cccdVerifiedAt: now,
+                cccdHash: reserved.cccdHash,
+              }
+            : {}),
         },
       });
+      reserved?.commit();
     } catch (e) {
-      if ((e as { code?: string }).code === "P2002")
+      reserved?.release();
+      if ((e as { code?: string }).code === "P2002") {
+        if (
+          reserved &&
+          (await this.db.user.findUnique({
+            where: { cccdHash: reserved.cccdHash },
+          }))
+        )
+          throw new ConflictException(
+            failure(
+              "CCCD_ALREADY_USED",
+              "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
+            ),
+          );
         throw new ConflictException(
           failure("EMAIL_EXISTS", "Email đã được đăng ký."),
         );
+      }
       throw e;
     }
     const sent = await this.email(u, "verify");
@@ -201,6 +269,73 @@ export class AuthService {
         ? "Đăng ký thành công. Hãy kiểm tra email để xác minh."
         : "Đã tạo tài khoản nhưng chưa gửi được thư. Hãy dùng gửi lại xác minh.",
     };
+  }
+  async verifyCccd(u: User, input: CccdVerificationDto) {
+    if (u.role !== "CUSTOMER")
+      throw new ForbiddenException(
+        failure(
+          "ROLE_FORBIDDEN",
+          "Tài khoản nhân viên/quản trị không cần xác thực CCCD.",
+        ),
+      );
+    if (u.cccdVerifiedAt && u.birthDate)
+      throw new ConflictException(
+        failure(
+          "CCCD_ALREADY_VERIFIED",
+          "Tài khoản này đã xác thực độ tuổi bằng CCCD và không thể thay đổi.",
+        ),
+      );
+    const now = new Date();
+    const reserved = this.requireCccdSessions().reserveVerificationToken(
+      input.cccdVerificationToken,
+      "PROFILE_VERIFY",
+      u.id,
+    );
+    try {
+      const existing = await this.db.user.findUnique({
+        where: { cccdHash: reserved.cccdHash },
+      });
+      if (existing && existing.id !== u.id)
+        throw new ConflictException(
+          failure(
+            "CCCD_ALREADY_USED",
+            "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
+          ),
+        );
+      const updated = await this.db.user.updateMany({
+        where: {
+          id: u.id,
+          role: "CUSTOMER",
+          isActive: true,
+          cccdVerifiedAt: null,
+        },
+        data: {
+          birthDate: new Date(`${reserved.birthDate}T00:00:00.000Z`),
+          cccdVerifiedAt: now,
+          cccdHash: reserved.cccdHash,
+        },
+      });
+      if (!updated.count)
+        throw new ConflictException(
+          failure(
+            "CCCD_ALREADY_VERIFIED",
+            "Tài khoản này đã xác thực độ tuổi bằng CCCD.",
+          ),
+        );
+      reserved.commit();
+    } catch (e) {
+      reserved.release();
+      if ((e as { code?: string }).code === "P2002")
+        throw new ConflictException(
+          failure(
+            "CCCD_ALREADY_USED",
+            "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
+          ),
+        );
+      throw e;
+    }
+    const fresh = await this.active(u.id);
+    return profile(fresh, now);
   }
   private async session(u: User) {
     this.verifiedCustomer(u);

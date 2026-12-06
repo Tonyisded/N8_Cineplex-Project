@@ -1,11 +1,15 @@
 package com.nhom8.cineplex.data
 
 import com.nhom8.cineplex.BuildConfig
+import com.nhom8.cineplex.model.DiscoverCatalog
+import com.nhom8.cineplex.model.DiscoverGenreGroup
+import com.nhom8.cineplex.model.DiscoverMovieItem
+import com.nhom8.cineplex.model.EditorialReview
 import com.nhom8.cineplex.model.Movie
+import com.nhom8.cineplex.model.MovieReview
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.GET
@@ -16,7 +20,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 
 fun vietnamDate(now: Date = Date()): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("Asia/Ho_Chi_Minh") }.format(now)
 fun calendarDateMillis(value: String): Long {
@@ -39,6 +42,16 @@ fun isoMillis(iso: String): Long {
     require(parser.format(parsed) == iso)
     return parsed.time
 }
+fun formatRatingScore(score: Double): String =
+    if (score % 1.0 == 0.0) score.toInt().toString() else String.format(Locale.ROOT, "%.1f", score)
+fun formatRatingCount(count: Int): String = when {
+    count >= 1_000_000 -> String.format(Locale.ROOT, "%.1fM", count / 1_000_000.0).replace('.', ',')
+    count >= 1_000 -> String.format(Locale.ROOT, "%.1fK", count / 1_000.0).replace('.', ',')
+    else -> count.toString()
+}
+fun formatVietnamDateFromIso(iso: String?): String? = iso?.let {
+    runCatching { displayCalendarDate(vietnamDate(Date(isoMillis(it)))) }.getOrNull()
+}
 val timeWindows = listOf("Tất cả", "00:00–09:00", "09:00–12:00", "12:00–15:00", "15:00–18:00", "18:00–21:00", "21:00–24:00")
 fun matchesTimeWindow(slot: ShowtimeDto, window: Int): Boolean {
     require(window in timeWindows.indices)
@@ -55,10 +68,174 @@ fun searchMovies(items: List<Movie>, query: String): List<Movie> {
     val q = normalize(query.trim())
     return items.filter { normalize("${it.name} ${it.original}").contains(q) }
 }
-
-@Serializable data class MovieDto(val id: String, val title: String, val durationMinutes: Int, val ageRating: String, val posterUrl: String? = null, val originalTitle: String? = null, val releaseDate: String? = null, val synopsis: String? = null, val genre: String? = null, val language: String? = null, val director: String? = null, val cast: String? = null, val sourceUrl: String, val trailerYoutubeId: String? = null, val showtimes: List<ShowtimeDto> = emptyList()) {
-    fun movie() = Movie(id, title, originalTitle.orEmpty(), releaseDate?.take(4)?.toIntOrNull() ?: 0, genre.orEmpty(), durationMinutes, ageRating, false, 0, 2f / 3f, director.orEmpty(), cast.orEmpty(), synopsis.orEmpty(), posterUrl, releaseDate, language, sourceUrl, trailerYoutubeId)
+fun matchesMovieQuery(movie: Movie, query: String): Boolean {
+    val q = query.trim()
+    if (q.isEmpty()) return true
+    fun normalize(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace("đ", "d")
+    return normalize("${movie.name} ${movie.original} ${movie.genre}").contains(normalize(q))
 }
+
+@Serializable data class MovieDto(
+    val id: String,
+    val title: String,
+    val durationMinutes: Int,
+    val ageRating: String,
+    val posterUrl: String? = null,
+    val originalTitle: String? = null,
+    val releaseDate: String? = null,
+    val synopsis: String? = null,
+    val genre: String? = null,
+    val language: String? = null,
+    val director: String? = null,
+    val cast: String? = null,
+    val sourceUrl: String,
+    val trailerYoutubeId: String? = null,
+    val ratingScore: Double? = null,
+    val ratingCount: Int = 0,
+    val verifiedRatingCount: Int = 0,
+    val ratingSource: String? = null,
+    val ratingSourceUrl: String? = null,
+    val ratingTags: List<String> = emptyList(),
+    val reviewCount: Int = 0,
+    val reviews: List<MovieReview> = emptyList(),
+    val editorialReview: EditorialReview? = null,
+    val showtimes: List<ShowtimeDto> = emptyList(),
+) {
+    fun movie() = Movie(
+        id = id,
+        name = title,
+        original = originalTitle.orEmpty(),
+        year = releaseDate?.take(4)?.toIntOrNull() ?: 0,
+        genre = genre.orEmpty(),
+        minutes = durationMinutes,
+        age = ageRating,
+        soon = false,
+        poster = 0,
+        ratio = 2f / 3f,
+        director = director.orEmpty(),
+        cast = cast.orEmpty(),
+        description = synopsis.orEmpty(),
+        posterUrl = posterUrl,
+        releaseDate = releaseDate,
+        language = language,
+        sourceUrl = sourceUrl,
+        trailerYoutubeId = trailerYoutubeId,
+        ratingScore = ratingScore,
+        ratingCount = ratingCount,
+        verifiedRatingCount = verifiedRatingCount,
+        ratingSource = ratingSource,
+        ratingSourceUrl = ratingSourceUrl,
+        ratingTags = ratingTags,
+        reviews = reviews,
+        reviewCount = maxOf(reviewCount, reviews.size),
+        editorialReview = editorialReview,
+    )
+}
+
+@Serializable data class DiscoverSourceDto(val name: String = "MoMo Cinema", val syncedAt: String? = null)
+@Serializable data class DiscoverMovieDto(
+    val id: String,
+    val title: String,
+    val originalTitle: String? = null,
+    val posterUrl: String? = null,
+    val durationMinutes: Int = 0,
+    val synopsis: String? = null,
+    val ageRating: String = "NO",
+    val genre: String? = null,
+    val genres: List<String> = emptyList(),
+    val language: String? = null,
+    val sourceUrl: String = "",
+    val releaseDate: String? = null,
+    val director: String? = null,
+    val cast: String? = null,
+    val trailerYoutubeId: String? = null,
+    val availability: String = "NOW_SHOWING",
+    val upcomingShowtimeCount: Int = 0,
+    val nextShowtimeAt: String? = null,
+    val ratingScore: Double? = null,
+    val ratingCount: Int = 0,
+    val verifiedRatingCount: Int = 0,
+    val ratingSource: String? = null,
+    val ratingSourceUrl: String? = null,
+    val ratingTags: List<String> = emptyList(),
+    val recommendationScore: Double = 0.0,
+    val recommendationBadge: String? = null,
+    val featuredReviews: List<MovieReview> = emptyList(),
+    val totalReviews: Int = 0,
+    val editorialReview: EditorialReview? = null,
+) {
+    fun toItem() = DiscoverMovieItem(
+        movie = Movie(
+            id = id,
+            name = title,
+            original = originalTitle.orEmpty(),
+            year = releaseDate?.take(4)?.toIntOrNull() ?: 0,
+            genre = genre.orEmpty(),
+            minutes = durationMinutes,
+            age = ageRating,
+            soon = availability == "COMING_SOON",
+            poster = 0,
+            ratio = 2f / 3f,
+            director = director.orEmpty(),
+            cast = cast.orEmpty(),
+            description = synopsis.orEmpty(),
+            posterUrl = posterUrl,
+            releaseDate = releaseDate,
+            language = language,
+            sourceUrl = sourceUrl,
+            trailerYoutubeId = trailerYoutubeId,
+            ratingScore = ratingScore,
+            ratingCount = ratingCount,
+            verifiedRatingCount = verifiedRatingCount,
+            ratingSource = ratingSource,
+            ratingSourceUrl = ratingSourceUrl,
+            ratingTags = ratingTags,
+            reviews = featuredReviews,
+            reviewCount = maxOf(totalReviews, featuredReviews.size),
+            editorialReview = editorialReview,
+        ),
+        genres = genres,
+        availability = availability,
+        upcomingShowtimeCount = upcomingShowtimeCount,
+        nextShowtimeAt = nextShowtimeAt,
+        recommendationScore = recommendationScore,
+        recommendationBadge = recommendationBadge,
+        featuredReviews = featuredReviews,
+        totalReviews = maxOf(totalReviews, featuredReviews.size),
+    )
+}
+@Serializable data class DiscoverGenreDto(
+    val key: String,
+    val label: String,
+    val movieCount: Int = 0,
+    val ratedCount: Int = 0,
+    val movies: List<DiscoverMovieDto> = emptyList(),
+)
+@Serializable data class DiscoverResponse(
+    val businessDate: String,
+    val serverTime: String,
+    val source: DiscoverSourceDto = DiscoverSourceDto(),
+    val totalMovies: Int = 0,
+    val genres: List<DiscoverGenreDto> = emptyList(),
+) {
+    fun toCatalog() = DiscoverCatalog(
+        businessDate = businessDate,
+        serverTime = serverTime,
+        sourceName = source.name,
+        syncedAt = source.syncedAt,
+        totalMovies = totalMovies,
+        genres = genres.map { g ->
+            DiscoverGenreGroup(
+                key = g.key,
+                label = g.label,
+                movieCount = g.movieCount,
+                ratedCount = g.ratedCount,
+                movies = g.movies.map { it.toItem() },
+            )
+        },
+    )
+}
+
 @Serializable data class CatalogDatesResponse(val businessDate: String, val dates: List<String>)
 @Serializable data class MoviesResponse(val businessDate: String, val items: List<MovieDto>, val serverTime: String)
 @Serializable data class ComingSoonResponse(val businessDate: String, val items: List<MovieDto>, val serverTime: String)
@@ -71,6 +248,7 @@ interface CatalogRepository {
     suspend fun dates(): List<String>
     suspend fun movies(date: String): CatalogDay
     suspend fun comingSoon(): List<Movie>
+    suspend fun discover(): DiscoverCatalog? = null
     suspend fun movie(id: String): Movie
     suspend fun showtime(id: String): ShowtimeResponse
     suspend fun showtimes(id: String, date: String): ShowtimesResponse
@@ -79,6 +257,7 @@ interface CatalogApi {
     @GET("movies/dates") suspend fun dates(): CatalogDatesResponse
     @GET("movies") suspend fun movies(@Query("date") date: String): MoviesResponse
     @GET("movies/coming-soon") suspend fun comingSoon(): ComingSoonResponse
+    @GET("movies/discover") suspend fun discover(): DiscoverResponse
     @GET("movies/{id}") suspend fun movie(@Path("id") id: String): MovieDto
     @GET("showtimes/{id}") suspend fun showtime(@Path("id") id: String): ShowtimeResponse
     @GET("movies/{id}/showtimes") suspend fun showtimes(@Path("id") id: String, @Query("date") date: String): ShowtimesResponse
@@ -104,6 +283,12 @@ class ApiCatalogRepository : CatalogRepository {
         check(r.items.map { it.id }.distinct().size == r.items.size)
         r.items.forEach { val release = checkNotNull(it.releaseDate); calendarDateMillis(release) }
         return r.items.map { it.movie().copy(soon = true) }
+    }
+    override suspend fun discover(): DiscoverCatalog {
+        val r = api.discover()
+        calendarDateMillis(r.businessDate)
+        isoMillis(r.serverTime)
+        return r.toCatalog()
     }
     override suspend fun movie(id: String) = api.movie(id).movie().also { check(it.id == id) }
     override suspend fun showtime(id: String): ShowtimeResponse {

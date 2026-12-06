@@ -13,6 +13,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -25,6 +27,7 @@ import coil3.compose.AsyncImage
 import com.nhom8.cineplex.R
 import com.nhom8.cineplex.data.*
 import com.nhom8.cineplex.model.Movie
+import com.nhom8.cineplex.model.MovieBookingAccess
 import com.nhom8.cineplex.model.classifiedAgeRatings
 import com.nhom8.cineplex.ui.CineplexViewModel
 import com.nhom8.cineplex.ui.components.*
@@ -33,16 +36,37 @@ import com.nhom8.cineplex.ui.theme.CineplexColors as C
 @Composable
 fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
     val meta = DetailSchedule.filmMeta(movie)
+    val access = vm.movieBookingAccess(movie)
+    val locked = access !is MovieBookingAccess.Allowed
+    val grayFilter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
     var expanded by rememberSaveable(movie.id) { mutableStateOf(false) }
+    var showAllReviews by rememberSaveable(movie.id) { mutableStateOf(false) }
     var castMember by remember { mutableStateOf<CastMember?>(null) }
     Scaffold(containerColor = C.Surface, topBar = { DetailHeader("Chi tiết phim", vm::back) }, bottomBar = {
-        DetailActionBar { ActionButton("Chọn suất chiếu", vm::openSchedule, Modifier.fillMaxWidth(), icon = "arrow") }
+        DetailActionBar {
+            when (access) {
+                MovieBookingAccess.Allowed -> ActionButton("Chọn suất chiếu", vm::openSchedule, Modifier.fillMaxWidth(), icon = "arrow")
+                MovieBookingAccess.NeedsCccd -> Button(
+                    onClick = vm::openCccdVerifySheet,
+                    colors = ButtonDefaults.buttonColors(containerColor = C.Error),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("detail-cccd-verify-btn")
+                ) { Text("Xác thực CCCD để đặt vé", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                is MovieBookingAccess.UnderAge -> Button(
+                    onClick = {},
+                    enabled = false,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("detail-underage-disabled")
+                ) { Text("Không đủ tuổi đặt vé (từ đủ ${access.requiredAge} tuổi)") }
+            }
+        }
     }) { inset ->
         Column(Modifier.fillMaxSize().padding(inset).verticalScroll(rememberScrollState()).testTag("movie-detail")) {
             Box(Modifier.fillMaxWidth().height(218.dp).background(C.Text)) {
-                if (DetailSchedule.isDune(movie)) Image(painterResource(R.drawable.detail_backdrop),null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
-                else if (movie.poster != 0) Image(painterResource(movie.poster),null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
-                else AsyncImage(movie.posterUrl,null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
+                val filter = if (locked) grayFilter else null
+                if (DetailSchedule.isDune(movie)) Image(painterResource(R.drawable.detail_backdrop),null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop,colorFilter = filter)
+                else if (movie.poster != 0) Image(painterResource(movie.poster),null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop,colorFilter = filter)
+                else AsyncImage(movie.posterUrl,null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop,colorFilter = filter)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xCC11141A)))))
                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp),verticalAlignment = Alignment.Bottom,horizontalArrangement = Arrangement.SpaceBetween) {
                     Column { Text("ĐẠO DIỄN",color = Color.White.copy(alpha = .75f),fontSize = 12.sp); Text(movie.director.ifBlank { "Đang cập nhật" },color = Color.White,fontWeight = FontWeight.SemiBold) }
@@ -50,9 +74,28 @@ fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
                 }
             }
             Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (access is MovieBookingAccess.NeedsCccd) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFEF2F2), border = BorderStroke(1.5.dp, C.Error)) {
+                        Text(
+                            "Phim phân loại ${movie.age} yêu cầu xác thực độ tuổi bằng CCCD gắn chip trước khi đặt vé.",
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            color = C.Error,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else if (access is MovieBookingAccess.UnderAge) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF3F4F6), border = BorderStroke(1.dp, C.Line)) {
+                        Text(
+                            "Phim phân loại ${movie.age} dành cho khán giả từ đủ ${access.requiredAge} tuổi. Độ tuổi hiện tại của bạn là ${access.currentAge ?: "chưa xác định"} tuổi.",
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            color = C.Muted,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp),verticalAlignment = Alignment.Top) {
-                    if (DetailSchedule.isDune(movie)) Image(painterResource(R.drawable.detail_poster),"Poster ${movie.name}",Modifier.width(76.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(8.dp)),contentScale = ContentScale.Fit)
-                    else MoviePoster(movie,Modifier.width(76.dp))
+                    if (DetailSchedule.isDune(movie)) Image(painterResource(R.drawable.detail_poster),"Poster ${movie.name}",Modifier.width(76.dp).aspectRatio(2f/3f).clip(RoundedCornerShape(8.dp)),contentScale = ContentScale.Fit,colorFilter = if (locked) grayFilter else null)
+                    else MoviePoster(movie,Modifier.width(76.dp), grayedOut = locked)
                     Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) { DetailAgeBadge(movie.age); Text(movie.genre,color = C.Muted,fontSize = 13.sp,maxLines = 2) }
                         Text(movie.name,style = MaterialTheme.typography.headlineMedium)
@@ -65,14 +108,54 @@ fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
                 }
                 val releaseNotice = if (!vm.detailLoading && vm.detailError.isEmpty() && vm.scheduleSlots.isEmpty()) DetailSchedule.upcomingReleaseNotice(movie, vm.todayDate) else null
                 if (releaseNotice != null) Text(releaseNotice,Modifier.fillMaxWidth().background(C.Background,RoundedCornerShape(12.dp)).padding(16.dp),color = C.Muted)
-                if (meta.rating != null) Surface(color = C.Background,shape = RoundedCornerShape(12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("★",color = Color(0xFF85500D),fontSize = 28.sp)
-                        Column(Modifier.weight(1f)) { Text(meta.rating,fontWeight = FontWeight.Bold,fontSize = 23.sp); Text(meta.reviewCount.orEmpty(),color = C.Muted,fontSize = 13.sp) }
-                        Text("Điểm mẫu",color = C.Muted,fontSize = 12.sp)
+                if (meta.rating != null) Surface(
+                    color = Color(0xFFFFF6E5),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFFF3D59B)),
+                    modifier = Modifier.fillMaxWidth().testTag("detail-rating-card"),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("★", color = Color(0xFFB4690E), fontSize = 30.sp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(meta.rating, fontWeight = FontWeight.Bold, fontSize = 23.sp, color = Color(0xFFB4690E))
+                                Text(meta.reviewCount.orEmpty(), color = C.Muted, fontSize = 13.sp)
+                            }
+                            meta.ratingSource?.let { src ->
+                                Surface(shape = RoundedCornerShape(8.dp), color = C.Surface, border = BorderStroke(1.dp, C.Line)) {
+                                    Text(
+                                        "Nguồn: $src",
+                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        color = C.Muted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                        if (movie.ratingTags.isNotEmpty()) {
+                            RatingTagChips(movie.ratingTags)
+                        }
                     }
                 }
-                else Text("★ Chưa có đánh giá",Modifier.fillMaxWidth().background(C.Background,RoundedCornerShape(12.dp)).padding(16.dp),color = C.Muted)
+                else Text("★ Chưa có đánh giá", Modifier.fillMaxWidth().background(C.Background, RoundedCornerShape(12.dp)).padding(16.dp), color = C.Muted)
+                movie.editorialReview?.let { editorial ->
+                    Surface(
+                        color = C.Raised,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("detail-editorial-review"),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Góc nhìn MoMo Cinema", color = C.Primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(editorial.title, style = MaterialTheme.typography.titleMedium)
+                            Text(editorial.summary, color = C.Muted, lineHeight = 21.sp)
+                        }
+                    }
+                }
                 HorizontalDivider(color = C.Line)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Nội dung phim",style = MaterialTheme.typography.headlineMedium)
@@ -91,9 +174,46 @@ fun DetailExperienceScreen(vm: CineplexViewModel, movie: Movie) {
                     } }
                 } else Text(movie.cast.ifBlank { "Đang cập nhật" },Modifier.padding(horizontal = 20.dp),lineHeight = 24.sp)
             }
+            HorizontalDivider(color = C.Line)
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp).testTag("detail-audience-reviews"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        if (movie.reviews.isNotEmpty()) "Bình luận khán giả (${movie.reviews.size})" else "Bình luận khán giả",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                }
+                if (movie.reviews.isEmpty()) {
+                    Text(
+                        "Chưa có bình luận từ khán giả cho phim này.",
+                        color = C.Muted,
+                        modifier = Modifier.fillMaxWidth().background(C.Background, RoundedCornerShape(12.dp)).padding(14.dp),
+                    )
+                } else {
+                    val shownReviews = if (showAllReviews) movie.reviews else movie.reviews.take(3)
+                    shownReviews.forEach { review ->
+                        AudienceReviewCard(review, compact = false)
+                    }
+                    if (movie.reviews.size > 3) {
+                        TextButton(
+                            onClick = { showAllReviews = !showAllReviews },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("toggle-detail-reviews"),
+                        ) {
+                            Text(if (showAllReviews) "Thu gọn bình luận" else "Xem thêm ${movie.reviews.size - 3} bình luận")
+                        }
+                    }
+                }
+            }
         }
     }
     castMember?.let { person -> AlertDialog(onDismissRequest = { castMember = null },confirmButton = { TextButton({ castMember = null }) { Text("Đóng") } },title = { Text(person.name) },text = { Column { Image(painterResource(person.portrait),null,Modifier.size(110.dp).clip(CircleShape),contentScale = ContentScale.Crop); Spacer(Modifier.height(12.dp)); Text("Vai ${person.role}") } }) }
+    if (vm.cccdVerifySheet) CccdVerificationSheet(vm)
 }
 
 @Composable internal fun DetailHeader(title: String, back: () -> Unit) {

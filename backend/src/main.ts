@@ -1,20 +1,20 @@
 import { appVersionMiddleware } from "./app-release.js";
 import "reflect-metadata";
 import process from "node:process";
-import {
-  BadRequestException,
-  Logger,
-  ValidationPipe,
-  type INestApplication,
-} from "@nestjs/common";
+import { BadRequestException, Logger, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module.js";
 
-let app: INestApplication | undefined;
+let app: NestExpressApplication | undefined;
 try {
-  app = await NestFactory.create(AppModule, { abortOnError: false });
+  app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    abortOnError: false,
+  });
+  app.useBodyParser("json", { limit: "3mb" });
+  app.useBodyParser("urlencoded", { extended: true, limit: "256kb" });
   app.enableShutdownHooks();
   app.setGlobalPrefix("api/v1");
   app.useGlobalPipes(

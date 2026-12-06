@@ -34,7 +34,7 @@ class CommerceFlowUiTest {
         compose.setContent { CineplexMockTheme { CineplexApp(vm, seats, commerce) } }
         compose.runOnUiThread { vm.update(AuthForm(email = "user@cineplex.test", password = "123456")); vm.submit() }
         compose.waitUntil(10000) { vm.movies.isNotEmpty() }
-        compose.runOnUiThread { vm.showSlot(slot); vm.onNfcAgeRead("100101") }
+        compose.runOnUiThread { vm.showSlot(slot) }
         compose.waitUntil(10000) { vm.screen == Screen.SEAT_SUMMARY && seats.seats.isNotEmpty() }
         compose.onNodeWithTag("seat-L1").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithTag("seat-continue").performClick()

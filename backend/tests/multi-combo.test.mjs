@@ -42,6 +42,9 @@ const tx = {
       role: "CUSTOMER",
     }),
   },
+  showtime: {
+    findUnique: async () => ({ movie: { ageRating: "P" } }),
+  },
   order: { count: async () => 0 },
 };
 const service = new BookingService({}, {}, {});

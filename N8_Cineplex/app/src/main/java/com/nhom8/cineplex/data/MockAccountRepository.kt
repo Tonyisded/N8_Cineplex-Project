@@ -5,10 +5,22 @@ import java.util.Locale
 
 /** Mock credentials live only in this process; no disk, saved state or logging. */
 class MockAccountRepository {
-    private class Account(val name: String, val email: String, val password: String, val role: Role, val verified: Boolean = true)
+    private class Account(
+        val name: String,
+        val email: String,
+        val password: String,
+        val role: Role,
+        val verified: Boolean = true,
+        var birthDate: String? = null,
+        var cccdVerifiedAt: String? = null,
+        var cccdKey: String? = null,
+    )
     private val accounts = mutableListOf(
-        Account("Khách hàng", "user@cineplex.test", "123456", Role.CUSTOMER),
-        Account("Quản trị viên", "admin@cineplex.test", "123456", Role.ADMIN)
+        Account("Khách hàng", "user@cineplex.test", "123456", Role.CUSTOMER, true, "1996-01-01", "2026-01-01T00:00:00Z", "fixture-adult"),
+        Account("Khách cũ", "legacy@cineplex.test", "123456", Role.CUSTOMER, true, null, null, null),
+        Account("Khách 16 tuổi", "teen@cineplex.test", "123456", Role.CUSTOMER, true, "2010-01-01", "2026-01-01T00:00:00Z", "fixture-teen"),
+        Account("Nhân viên", "staff@cineplex.test", "123456", Role.STAFF, true, null, null, null),
+        Account("Quản trị viên", "admin@cineplex.test", "123456", Role.ADMIN, true, null, null, null),
     )
     fun normalizeEmail(value: String) = value.trim().lowercase(Locale.ROOT)
     fun validate(form: AuthForm, signup: Boolean): Map<String, String> = buildMap {
@@ -27,17 +39,60 @@ class MockAccountRepository {
             if (!form.consent) put("consent", "Vui lòng đồng ý với điều khoản và chính sách bảo mật.")
         }
     }
+    private fun toSession(account: Account): Session {
+        val dob = if (account.role == Role.CUSTOMER) account.birthDate else null
+        val cccdAt = if (account.role == Role.CUSTOMER) account.cccdVerifiedAt else null
+        val age = if (dob != null && cccdAt != null) CitizenIdAge.ageOnDate(dob, vietnamDate()) else null
+        return Session(
+            name = account.name,
+            role = account.role,
+            email = account.email,
+            emailVerifiedAt = if (account.verified) "2026-01-01T00:00:00Z" else null,
+            birthDate = dob,
+            cccdVerifiedAt = cccdAt,
+            age = age,
+        )
+    }
     fun login(form: AuthForm, staff: Boolean): LoginResult {
         val account = accounts.find { it.email == normalizeEmail(form.email) && it.password == form.password }
             ?: return LoginResult.InvalidCredentials
-        if (staff && account.role != Role.ADMIN) return LoginResult.Forbidden
-        if (!staff && account.role == Role.ADMIN) return LoginResult.StaffRequired
-        return LoginResult.Success(Session(account.name, account.role, account.email, emailVerifiedAt = if(account.verified) "2026-01-01T00:00:00Z" else null))
+        if (staff && account.role == Role.CUSTOMER) return LoginResult.Forbidden
+        if (!staff && account.role != Role.CUSTOMER) return LoginResult.StaffRequired
+        return LoginResult.Success(toSession(account))
     }
-    fun register(form: AuthForm): Map<String, String> {
+    fun register(form: AuthForm, cccd: CccdPayload? = null): Map<String, String> {
         val errors = validate(form, true)
-        if (errors.isEmpty()) accounts.add(Account(form.name.trim(), normalizeEmail(form.email), form.password, Role.CUSTOMER, false))
+        if (errors.isEmpty()) {
+            if (cccd != null && accounts.any { it.cccdKey == cccd.verificationToken }) {
+                throw ApiFailure("CCCD_ALREADY_USED", "Thẻ CCCD này đã được liên kết với một tài khoản khác.")
+            }
+            accounts.add(
+                Account(
+                    form.name.trim(),
+                    normalizeEmail(form.email),
+                    form.password,
+                    Role.CUSTOMER,
+                    false,
+                    birthDate = cccd?.birthDateIso,
+                    cccdVerifiedAt = if (cccd != null) "2026-01-01T00:00:00Z" else null,
+                    cccdKey = cccd?.verificationToken,
+                )
+            )
+        }
         return errors
+    }
+    fun verifyCccd(email: String, cccd: CccdPayload): Session {
+        val account = accounts.find { it.email == normalizeEmail(email) }
+            ?: throw ApiFailure("ACCOUNT_UNAVAILABLE", "Không tìm thấy tài khoản.")
+        if (account.role != Role.CUSTOMER) throw ApiFailure("ROLE_FORBIDDEN", "Tài khoản nhân viên không cần xác thực CCCD.")
+        if (account.cccdVerifiedAt != null) throw ApiFailure("CCCD_ALREADY_VERIFIED", "Tài khoản này đã xác thực độ tuổi bằng CCCD.")
+        if (accounts.any { it !== account && it.cccdKey == cccd.verificationToken }) {
+            throw ApiFailure("CCCD_ALREADY_USED", "Thẻ CCCD này đã được liên kết với một tài khoản khác.")
+        }
+        account.birthDate = cccd.birthDateIso
+        account.cccdVerifiedAt = "2026-01-01T00:00:00Z"
+        account.cccdKey = cccd.verificationToken
+        return toSession(account)
     }
     companion object { val process = MockAccountRepository() }
 }

@@ -17,6 +17,14 @@ import {
 import { PrismaService } from "../prisma.service.js";
 import { businessDate, dateWindow } from "../crawler/normalize.js";
 import type { Movie } from "../generated/prisma/client.js";
+import {
+  buildDiscoverSections,
+  ratingSourceDisplayName,
+  readRatingTags,
+  readStoredReviews,
+  toNumericScore,
+  type DiscoverAvailability,
+} from "./discover.js";
 import { slotSelect, slotJson } from "./showtime-json.js";
 
 export function upcomingWhere(
@@ -39,10 +47,55 @@ export function catalogDate(value?: string) {
     });
   }
 }
-export function movieJson(movie: Movie) {
+
+type MovieLike = Omit<
+  Movie,
+  | "ratingScore"
+  | "ratingCount"
+  | "verifiedRatingCount"
+  | "ratingSource"
+  | "ratingSourceUrl"
+  | "ratingTags"
+  | "reviewsJson"
+  | "reviewsSyncedAt"
+> &
+  Partial<
+    Pick<
+      Movie,
+      | "ratingScore"
+      | "ratingCount"
+      | "verifiedRatingCount"
+      | "ratingSource"
+      | "ratingSourceUrl"
+      | "ratingTags"
+      | "reviewsJson"
+      | "reviewsSyncedAt"
+    >
+  >;
+
+export function movieJson(
+  movie: MovieLike,
+  options: { includeFullReviews?: boolean } = {},
+) {
+  const { reviewsJson, ratingScore, ratingTags, reviewsSyncedAt, ...rest } =
+    movie;
+  const stored = readStoredReviews(reviewsJson);
+  const numericScore = toNumericScore(ratingScore);
   return {
-    ...movie,
+    ...rest,
     releaseDate: movie.releaseDate?.toISOString().slice(0, 10) ?? null,
+    ratingScore: numericScore,
+    ratingCount: movie.ratingCount ?? 0,
+    verifiedRatingCount: movie.verifiedRatingCount ?? 0,
+    ratingSource: ratingSourceDisplayName(movie.ratingSource),
+    ratingSourceUrl: movie.ratingSourceUrl ?? null,
+    ratingTags: readRatingTags(ratingTags),
+    reviewCount: stored.reviews.length,
+    reviews: options.includeFullReviews
+      ? stored.reviews
+      : stored.reviews.slice(0, 2),
+    editorialReview: options.includeFullReviews ? stored.editorial : null,
+    reviewsSyncedAt: reviewsSyncedAt?.toISOString() ?? null,
   };
 }
 
@@ -54,7 +107,7 @@ export class CatalogController {
   @Get()
   @ApiOkResponse({
     description:
-      "businessDate/items envelope with serverTime (UTC ISO); each movie includes trailerYoutubeId and upcoming showtimes with presentationLabel, availableSeats and totalSeats from N8 inventory.",
+      "businessDate/items envelope with serverTime (UTC ISO); each movie includes trailerYoutubeId, MoMo ratings/tags, and upcoming showtimes with presentationLabel, availableSeats and totalSeats from N8 inventory.",
   })
   @ApiOperation({
     summary:
@@ -158,12 +211,72 @@ export class CatalogController {
     };
   }
 
+  @Get("discover")
+  @ApiOkResponse({
+    description:
+      "Genre-grouped movie recommendations for N8 Cineplex ranked by Bayesian rating score with Vietnamese audience comments from MoMo Cinema.",
+  })
+  @ApiOperation({
+    summary:
+      "Discover recommended movies per genre with ratings and Vietnamese audience comments",
+  })
+  @ApiQuery({ name: "genre", required: false, example: "Kinh dị" })
+  @ApiQuery({ name: "q", required: false, example: "Trại giam" })
+  async discover(@Query("genre") genre?: string, @Query("q") q?: string) {
+    const now = new Date();
+    const today = businessDate(now);
+    const rows = await this.prisma.movie.findMany({
+      include: {
+        showtimes: {
+          where: { status: "ACTIVE", startAt: { gt: now } },
+          orderBy: [{ startAt: "asc" }],
+          select: { startAt: true },
+        },
+      },
+    });
+
+    const inputs = rows.map(({ showtimes, ...movie }) => {
+      const releaseIso = movie.releaseDate?.toISOString().slice(0, 10) ?? null;
+      const nextShowtimeAt = showtimes[0]?.startAt ?? null;
+      const isComingSoon =
+        releaseIso !== null &&
+        releaseIso > today &&
+        (!nextShowtimeAt || nextShowtimeAt >= movie.releaseDate!);
+      let availability: DiscoverAvailability;
+      if (showtimes.length > 0 && !isComingSoon) {
+        availability = "NOW_SHOWING";
+      } else if (isComingSoon) {
+        availability = "COMING_SOON";
+      } else {
+        availability = "ARCHIVE";
+      }
+      return {
+        ...movie,
+        availability,
+        upcomingShowtimeCount: showtimes.length,
+        nextShowtimeAt,
+      };
+    });
+
+    const result = buildDiscoverSections(inputs, { genre, query: q });
+    return {
+      businessDate: today,
+      serverTime: now.toISOString(),
+      source: {
+        name: "MoMo Cinema",
+        syncedAt: result.syncedAt,
+      },
+      totalMovies: result.totalMovies,
+      genres: result.genres,
+    };
+  }
+
   @Get(":id")
   @ApiOkResponse({
     description:
-      "Movie metadata; trailerYoutubeId is a nullable 11-character YouTube video ID.",
+      "Movie metadata with full audience reviews; trailerYoutubeId is a nullable 11-character YouTube video ID.",
   })
-  @ApiOperation({ summary: "Movie metadata" })
+  @ApiOperation({ summary: "Movie metadata and audience reviews" })
   @ApiParam({ name: "id", format: "uuid" })
   async detail(@Param("id", new ParseUUIDPipe()) id: string) {
     const movie = await this.prisma.movie.findUnique({ where: { id } });
@@ -172,7 +285,7 @@ export class CatalogController {
         code: "MOVIE_NOT_FOUND",
         message: "Movie not found",
       });
-    return movieJson(movie);
+    return movieJson(movie, { includeFullReviews: true });
   }
 
   @Get(":id/showtimes")

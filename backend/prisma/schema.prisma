@@ -116,6 +116,9 @@ model User {
   role             Role           @default(CUSTOMER)
   isActive         Boolean        @default(true) @map("is_active")
   emailVerifiedAt  DateTime?      @map("email_verified_at") @db.Timestamptz(3)
+  birthDate        DateTime?      @map("birth_date") @db.Date
+  cccdVerifiedAt   DateTime?      @map("cccd_verified_at") @db.Timestamptz(3)
+  cccdHash         String?        @unique @map("cccd_hash") @db.Text
   refreshTokenHash String?        @map("refresh_token_hash") @db.Text
   fcmToken         String?        @map("fcm_token") @db.Text
   orders           Order[]
@@ -140,11 +143,19 @@ model Movie {
   sourceUrl       String     @unique @map("source_url") @db.Text
   originalTitle   String?    @map("original_title") @db.Text
   releaseDate     DateTime?  @map("release_date") @db.Date
-  director        String?    @db.Text
-  cast            String?    @db.Text
-  trailerYoutubeId String?   @map("trailer_youtube_id") @db.VarChar(11)
-  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
-  showtimes       Showtime[]
+  director            String?    @db.Text
+  cast                String?    @db.Text
+  trailerYoutubeId    String?    @map("trailer_youtube_id") @db.VarChar(11)
+  ratingScore         Decimal?   @map("rating_score") @db.Decimal(3, 1)
+  ratingCount         Int?       @map("rating_count")
+  verifiedRatingCount Int?       @map("verified_rating_count")
+  ratingSource        String?    @map("rating_source") @db.Text
+  ratingSourceUrl     String?    @map("rating_source_url") @db.Text
+  ratingTags          Json?      @map("rating_tags")
+  reviewsJson         Json?      @map("reviews_json")
+  reviewsSyncedAt     DateTime?  @map("reviews_synced_at") @db.Timestamptz(3)
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  showtimes           Showtime[]
 
   @@map("movies")
 }

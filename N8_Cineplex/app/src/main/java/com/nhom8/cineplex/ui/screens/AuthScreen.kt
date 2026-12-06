@@ -1,5 +1,7 @@
 package com.nhom8.cineplex.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -7,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.testTag
@@ -16,9 +20,12 @@ import com.nhom8.cineplex.R
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.*
+import com.nhom8.cineplex.data.displayCalendarDate
+import com.nhom8.cineplex.model.CccdPayload
 import com.nhom8.cineplex.model.Screen
 import com.nhom8.cineplex.ui.CineplexViewModel
 import com.nhom8.cineplex.ui.components.*
+import com.nhom8.cineplex.ui.nfc.CitizenIdNfcActivity
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
 
 @Composable
@@ -50,6 +57,27 @@ private fun AuthPanel(vm: CineplexViewModel, modifier: Modifier) {
     val staff = vm.screen == Screen.STAFF
     val focus = remember(vm.screen) { listOf("name","email","password","confirm","consent").associateWith { FocusRequester() } }
     val manager = LocalFocusManager.current
+    val context = LocalContext.current
+    val cccdScanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val token = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_VERIFICATION_TOKEN)
+            val dob = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_BIRTH_DATE_ISO)
+            if (!token.isNullOrBlank() && !dob.isNullOrBlank()) {
+                vm.onSignupCccdScanned(CccdPayload(token, dob))
+            } else {
+                vm.onSignupCccdFailed("Không nhận được kết quả xác thực CCCD. Vui lòng thử lại.")
+            }
+        } else {
+            val msg = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_ERROR)
+            if (!msg.isNullOrBlank()) vm.onSignupCccdFailed(msg)
+        }
+    }
+    fun launchSignupCccd() {
+        cccdScanner.launch(
+            android.content.Intent(context, CitizenIdNfcActivity::class.java)
+                .putExtra(CitizenIdNfcActivity.EXTRA_PURPOSE, CitizenIdNfcActivity.PURPOSE_SIGNUP)
+        )
+    }
     fun submit() { manager.clearFocus(); vm.submit(); vm.errors.keys.firstOrNull()?.let { focus[it]?.requestFocus() } }
     LaunchedEffect(vm.success) { if(vm.success) focus.getValue("password").requestFocus() }
     Column(modifier,verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -80,6 +108,37 @@ private fun AuthPanel(vm: CineplexViewModel, modifier: Modifier) {
                     }
                 }
                 vm.errors["consent"]?.let { Text(it,color = C.Error,modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            }
+            val scanned = vm.signupCccd
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (scanned != null) Color(0xFFEFF8F2) else C.Background,
+                border = BorderStroke(1.dp, if (scanned != null) C.Success else if (vm.errors["cccd"] != null) C.Error else C.Line),
+                modifier = Modifier.fillMaxWidth().testTag("signup-cccd-card")
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Xác thực độ tuổi bằng CCCD gắn chip", fontWeight = FontWeight.Bold)
+                    if (scanned != null) {
+                        val displayDob = runCatching { displayCalendarDate(scanned.birthDateIso) }.getOrDefault(scanned.birthDateIso)
+                        Text("✓ Đã xác thực CCCD & khuôn mặt · Ngày sinh: $displayDob", color = C.Success, fontWeight = FontWeight.SemiBold)
+                        Muted("Mỗi thẻ CCCD chỉ gắn với một tài khoản. Sau khi tạo tài khoản, bạn không cần quét lại mỗi lần đặt vé.")
+                        ActionButton("Xác thực lại CCCD", ::launchSignupCccd, Modifier.fillMaxWidth(), secondary = true, loading = vm.loading)
+                    } else {
+                        Muted("Xác thực 1 lần (chụp 2 mặt thẻ + quét chip NFC + đối khớp khuôn mặt) để mở khóa phim K, T13, T16, T18. Nếu chưa có thẻ lúc này, bạn có thể chọn Quét sau (tạm thời chỉ đặt được phim nhãn P).")
+                        ActionButton("Xác thực CCCD & khuôn mặt", ::launchSignupCccd, Modifier.fillMaxWidth().testTag("signup-cccd-scan"), secondary = true, loading = vm.loading)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(
+                                checked = vm.deferSignupCccd,
+                                onCheckedChange = vm::toggleDeferSignupCccd,
+                                enabled = !vm.loading,
+                                modifier = Modifier.size(48.dp).testTag("signup-cccd-defer")
+                            )
+                            Text("Quét sau trong mục Tài khoản (chỉ đặt được phim nhãn P)", Modifier.weight(1f), fontSize = 13.sp, color = C.Muted)
+                        }
+                    }
+                    if (vm.signupCccdError.isNotBlank()) Text(vm.signupCccdError, color = C.Error)
+                    vm.errors["cccd"]?.let { Text(it, color = C.Error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                }
             }
         } else if(!staff) LinkButton("Quên mật khẩu?",vm::forgot,Modifier.align(Alignment.End),enabled = !vm.loading)
         if(vm.feedback.isNotEmpty()) {

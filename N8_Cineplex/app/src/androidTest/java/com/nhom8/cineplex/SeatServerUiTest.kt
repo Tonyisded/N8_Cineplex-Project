@@ -42,7 +42,7 @@ class SeatServerUiTest {
         compose.waitUntil(30000) {vm.session?.role==Role.CUSTOMER}
         compose.runOnUiThread {vm.selectCatalogDate(vietnamDate(java.util.Date(isoMillis(slot.startAt))))}
         compose.waitUntil(30000) {!vm.catalogLoading && vm.movies.any {it.id==movie.id}}
-        compose.runOnUiThread {vm.showSlot(slot); vm.onNfcAgeRead("100101")}
+        compose.runOnUiThread {vm.showSlot(slot)}
         compose.waitUntil(30000) {vm.screen==Screen.SEAT_SUMMARY && state.seats.isNotEmpty()}
         assertEquals(snapshot.items.size,state.seats.size)
         compose.onNodeWithTag("seat-countdown").assertDoesNotExist()

@@ -13,6 +13,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma.service.js";
 import { BookingGateway, type BookingEvent } from "./booking.gateway.js";
 import { ConfigService } from "@nestjs/config";
+import { assertBookingAgeEligibility } from "../auth/age-policy.js";
 import { fingerprint, signQuote, readQuote } from "./pricing.js";
 import type { QuoteDto } from "./dto.js";
 import type { CreateOrderDto } from "./dto.js";
@@ -200,7 +201,7 @@ export class BookingService implements OnApplicationBootstrap {
           });
         const slot = await tx.showtime.findUnique({
           where: { id: body.showtime_id },
-          include: { auditorium: true },
+          include: { auditorium: true, movie: true },
         });
         if (
           !slot ||
@@ -212,6 +213,7 @@ export class BookingService implements OnApplicationBootstrap {
             "SHOWTIME_UNAVAILABLE",
             "Suất chiếu đã bắt đầu hoặc không còn nhận đặt chỗ.",
           );
+        assertBookingAgeEligibility(user, slot.movie.ageRating, now);
         await tx.$queryRaw(
           Prisma.sql`SELECT id FROM showtime_seats WHERE id IN (${Prisma.join([...body.seat_ids].sort().map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY id FOR UPDATE`,
         );
@@ -370,6 +372,17 @@ export class BookingService implements OnApplicationBootstrap {
     });
     if (!user.isActive || !user.emailVerifiedAt || user.role !== "CUSTOMER")
       throw new ForbiddenException();
+    const showtime = await tx.showtime.findUnique({
+      where: { id: order.showtimeId },
+      include: { movie: true },
+    });
+    if (!showtime)
+      throw conflict("SHOWTIME_UNAVAILABLE", "Suất chiếu không tồn tại.");
+    assertBookingAgeEligibility(
+      user,
+      showtime.movie.ageRating,
+      await this.now(tx),
+    );
     const seats = order.seats
       .reduce((sum, s) => sum + BigInt(s.price.toString()), 0n)
       .toString();
