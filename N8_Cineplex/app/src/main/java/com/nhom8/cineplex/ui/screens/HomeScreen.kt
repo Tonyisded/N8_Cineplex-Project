@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalFoundationApi::class)
 fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
     val scope = rememberCoroutineScope()
-    val filtered = vm.filteredMovies
+    val filtered = if (vm.discover) vm.genreFilteredMovies else vm.filteredMovies
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding()) {
             LazyColumn(state = grid,modifier = Modifier.weight(1f).testTag("movie-schedules"),contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -36,22 +36,31 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                             Text("Hôm nay, bạn muốn xem gì?",style = MaterialTheme.typography.headlineMedium)
                         }
                         SearchField(vm.query,{ vm.query = it })
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            PrototypeTabs(listOf("Đang chiếu","Sắp chiếu"),if(vm.soon) 1 else 0,{ vm.soon = it == 1 })
+                        if (vm.discover) {
+                            Text("Khám phá theo thể loại",style = MaterialTheme.typography.titleMedium)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),modifier = Modifier.testTag("discover-genres")) {
+                                items(vm.discoverGenres) { genre ->
+                                    FilterChip(selected = vm.selectedGenre == genre,onClick = { vm.selectGenre(genre) },label = { Text(genre) },modifier = Modifier.testTag("discover-genre-${genre.hashCode()}").heightIn(min = 48.dp))
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                PrototypeTabs(listOf("Đang chiếu","Sắp chiếu"),if(vm.soon) 1 else 0,{ vm.soon = it == 1 })
+                            }
                         }
                     }
                 }
-                if (!vm.soon) stickyHeader(key = "schedule-filters") {
+                if (!vm.soon && !vm.discover) stickyHeader(key = "schedule-filters") {
                     Column(Modifier.fillMaxWidth().background(C.Background).padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) { DateSelector(vm); TimeSelector(vm) }
                 }
-                item(key = "banner") {
+                if (!vm.discover) item(key = "banner") {
                     CinemaBanner(browse = { scope.launch { val last = grid.layoutInfo.totalItemsCount - 1; if (last >= 0) grid.animateScrollToItem((if (vm.soon) 2 else 3).coerceAtMost(last)) } })
                 }
                 items(filtered,key = { it.id }) { movie ->
-                    if (vm.soon) ComingSoonCard(movie,{ vm.openMovie(movie) },{ vm.openTrailer(movie) })
+                    if (vm.soon || (vm.discover && movie.soon)) ComingSoonCard(movie,{ vm.openMovie(movie) },{ vm.openTrailer(movie) })
                     else MovieScheduleCard(movie,vm.slotsFor(movie.id),{ vm.openMovie(movie) },{ vm.openTrailer(movie) },vm::showSlot)
                 }
-                if (vm.soon) {
+                if (vm.soon || vm.discover) {
                     if (vm.soonLoading) item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Muted("Đang tải phim…") } }
                     else if (vm.soonError.isNotBlank()) item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Muted(vm.soonError); ActionButton("Thử lại", { vm.refreshComingSoon() }) } }
                     else if (filtered.isEmpty()) item {
@@ -83,9 +92,10 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
             if (vm.scheduleChecking) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().testTag("home-showtime-checking"))
             }
-            CustomerNavigation(0, { scope.launch { grid.animateScrollToItem(0) } }, vm::account, vm::coming, vm::tickets, vm::vouchers)
+            CustomerNavigation(if(vm.discover) 1 else 0, { vm.openHome(); scope.launch { grid.animateScrollToItem(0) } }, vm::account, { vm.openDiscover() }, vm::tickets, vm::vouchers)
         }
     }
+    if (vm.ageSheet) vm.movie?.let { AgeConfirmationSheet(vm, it) }
 }
 
 @Composable

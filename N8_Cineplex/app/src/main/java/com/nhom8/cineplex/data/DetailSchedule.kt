@@ -22,3 +22,36 @@ object DetailSchedule {
         return "Phim khởi chiếu $shown — lịch chiếu sẽ được cập nhật."
     }
 }
+
+/** Converts the six digit ICAO date of birth read from DG1 into an age on the screening date. */
+object CitizenIdAge {
+    fun ageAt(birthYYMMDD: String, screeningDate: String): Int? = runCatching {
+        require(Regex("\\d{6}").matches(birthYYMMDD))
+        val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }
+        val screeningDateParsed = dateFormat.parse(screeningDate) ?: return null
+        require(dateFormat.format(screeningDateParsed) == screeningDate)
+        val screening = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply { time = screeningDateParsed }
+        val yy = birthYYMMDD.substring(0, 2).toInt()
+        val month = birthYYMMDD.substring(2, 4).toInt()
+        val day = birthYYMMDD.substring(4, 6).toInt()
+        val candidates = (screening.get(java.util.Calendar.YEAR) / 100 - 1..screening.get(java.util.Calendar.YEAR) / 100 + 1)
+            .mapNotNull { century -> runCatching {
+                java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply {
+                    isLenient = false
+                    clear()
+                    set(century * 100 + yy, month - 1, day)
+                }.time
+            }.getOrNull() }
+            .filter { !it.after(screening.time) }
+        val birth = candidates.maxOrNull() ?: return null
+        val birthCal = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply { time = birth }
+        var age = screening.get(java.util.Calendar.YEAR) - birthCal.get(java.util.Calendar.YEAR)
+        val birthdayNotReached = screening.get(java.util.Calendar.MONTH) < birthCal.get(java.util.Calendar.MONTH) ||
+            (screening.get(java.util.Calendar.MONTH) == birthCal.get(java.util.Calendar.MONTH) && screening.get(java.util.Calendar.DAY_OF_MONTH) < birthCal.get(java.util.Calendar.DAY_OF_MONTH))
+        if (birthdayNotReached) age--
+        age.takeIf { it in 0..120 }
+    }.getOrNull()
+}

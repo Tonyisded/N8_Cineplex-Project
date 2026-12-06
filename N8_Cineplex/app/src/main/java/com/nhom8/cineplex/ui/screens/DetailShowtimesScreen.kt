@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -16,6 +19,7 @@ import androidx.compose.ui.unit.*
 import com.nhom8.cineplex.data.*
 import com.nhom8.cineplex.model.Movie
 import com.nhom8.cineplex.ui.CineplexViewModel
+import com.nhom8.cineplex.ui.nfc.CitizenIdNfcActivity
 import com.nhom8.cineplex.ui.components.*
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
 
@@ -112,7 +116,16 @@ private fun scheduleFormat(slot: ShowtimeDto): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AgeConfirmationSheet(vm: CineplexViewModel, movie: Movie) {
+internal fun AgeConfirmationSheet(vm: CineplexViewModel, movie: Movie) {
+    val context = LocalContext.current
+    val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            vm.onNfcAgeRead(result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_BIRTH_DATE))
+            if (vm.underAgeSheet && result.data?.getBooleanExtra(CitizenIdNfcActivity.EXTRA_CHOOSE_ANOTHER, false) == true) {
+                vm.chooseAnotherMovie()
+            }
+        } else vm.nfcScanFailed(result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_ERROR) ?: "Đã hủy quét NFC. Bạn có thể thử lại.")
+    }
     val age = DetailSchedule.ageLimit(movie)
     val selected = vm.selectedShowtime
     ModalBottomSheet(onDismissRequest = vm::closeAgeSheet,containerColor = C.Surface) {
@@ -120,17 +133,25 @@ private fun AgeConfirmationSheet(vm: CineplexViewModel, movie: Movie) {
             Surface(color = C.Raised,shape = RoundedCornerShape(16.dp)) { Text(if(vm.underAgeSheet) "!" else movie.age,Modifier.padding(16.dp),color = C.Primary,fontWeight = FontWeight.Bold,fontSize = 23.sp) }
             if (vm.underAgeSheet) {
                 Text("Bạn chưa đủ tuổi xem phim này",style = MaterialTheme.typography.headlineMedium)
-                Text("Phim ${movie.age} dành cho khán giả từ đủ $age tuổi. Hãy chọn một bộ phim phù hợp với độ tuổi của bạn.",color = C.Muted)
+                Text("Suất chiếu này dành cho khán giả từ đủ $age tuổi. Mời bạn chọn một phim phù hợp với độ tuổi của mình nhé.",color = C.Muted)
                 ActionButton("Chọn phim khác",vm::chooseAnotherMovie,Modifier.fillMaxWidth())
                 ActionButton("Quay lại",vm::closeAgeSheet,Modifier.fillMaxWidth(),secondary = true)
             } else {
                 Text(if(age != null) "Phim dành cho khán giả từ đủ $age tuổi" else "Lưu ý phân loại độ tuổi ${movie.age}",style = MaterialTheme.typography.headlineMedium)
-                Text("Rạp có thể yêu cầu giấy tờ xác minh độ tuổi khi soát vé.",color = C.Muted)
+                Text("Quét chip NFC trên thẻ Căn cước để xác minh ngày sinh. Dữ liệu được xử lý trên thiết bị và không gửi lên máy chủ.",color = C.Muted)
                 selected?.let { Text("${movie.name}\n${showtimeRange(it)} · ${displayCalendarDate(vm.catalogDate)} · ${it.auditorium.name}",Modifier.fillMaxWidth().background(C.Background,RoundedCornerShape(12.dp)).padding(16.dp)) }
-                ActionButton(if(age != null) "Tôi từ đủ $age tuổi — Tiếp tục" else "Tôi đáp ứng phân loại tuổi — Tiếp tục",vm::confirmAge,Modifier.fillMaxWidth(),loading = vm.scheduleChecking)
+                if (vm.ageScanError.isNotBlank()) Text(vm.ageScanError,color = C.Error)
+                ActionButton("Quét NFC thẻ Căn cước",{
+                    val slot = selected
+                    if (slot != null && age != null) {
+                        val date = vietnamDate(java.util.Date(isoMillis(slot.startAt)))
+                        scanner.launch(android.content.Intent(context, CitizenIdNfcActivity::class.java)
+                            .putExtra(CitizenIdNfcActivity.EXTRA_MINIMUM_AGE, age)
+                            .putExtra(CitizenIdNfcActivity.EXTRA_SCREENING_DATE, date))
+                    }
+                },Modifier.fillMaxWidth(),loading = vm.scheduleChecking)
                 ActionButton("Quay lại",vm::closeAgeSheet,Modifier.fillMaxWidth(),secondary = true)
-                if(age != null) TextButton(vm::showUnderAge,Modifier.align(Alignment.CenterHorizontally)) { Text("Tôi chưa đủ $age tuổi") }
-                Text("Đây là xác nhận tự khai; rạp có thể kiểm tra giấy tờ khi soát vé.",fontSize = 12.sp,color = C.Muted)
+                Text("Chỉ ngày sinh đọc từ chip được dùng để so sánh với phân loại ${movie.age}.",fontSize = 12.sp,color = C.Muted)
             }
         }
     }

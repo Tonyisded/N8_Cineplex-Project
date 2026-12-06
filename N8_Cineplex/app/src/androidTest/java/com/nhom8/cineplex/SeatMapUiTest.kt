@@ -35,7 +35,7 @@ class SeatMapUiTest {
         compose.setContent {CineplexMockTheme {CineplexApp(vm,seats)}}
         compose.runOnUiThread {vm.update(AuthForm(email="user@cineplex.test",password="123456"));vm.submit()}
         compose.waitUntil(10000) {vm.movies.isNotEmpty()}
-        compose.runOnUiThread {vm.showSlot(slot)}
+        compose.runOnUiThread {vm.showSlot(slot); vm.onNfcAgeRead("100101")}
         compose.waitUntil(10000) {vm.screen==Screen.SEAT_SUMMARY && seats.seats.isNotEmpty()}
     }
     private fun screenshot(name: String) {

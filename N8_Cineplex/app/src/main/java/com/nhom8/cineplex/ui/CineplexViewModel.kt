@@ -22,6 +22,11 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     var verificationEmail by mutableStateOf(""); private set
     var query by mutableStateOf("")
     var soon by mutableStateOf(false)
+    var discover by mutableStateOf(false)
+    var selectedGenre by mutableStateOf("Tất cả")
+    val discoverMovies get() = (movies.filter { it.soon.not() && slotsFor(it.id, filtered = false).isNotEmpty() } + comingSoonMovies).distinctBy { it.id }
+    val discoverGenres get() = listOf("Tất cả") + discoverMovies.flatMap { it.genre.split(Regex("[,·|/]")) }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    val genreFilteredMovies get() = discoverMovies.filter { selectedGenre == "Tất cả" || it.genre.split(Regex("[,·|/]" )).any { genre -> genre.trim().equals(selectedGenre, true) } }.let { searchMovies(it, query) }
     var movie by mutableStateOf<Movie?>(null); private set
     var selectedShowtime by mutableStateOf<ShowtimeDto?>(null); private set
     var scheduleChecking by mutableStateOf(false); private set
@@ -40,17 +45,33 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         }
     }
     fun openSchedule() { if (session?.role == Role.CUSTOMER && movie != null) { screen = Screen.SHOWTIMES; refreshMovie() } }
+    fun openDiscover() { if (session?.role == Role.CUSTOMER) { discover = true; soon = false; selectedGenre = "Tất cả"; loadComingSoon() } }
+    fun openHome() { if (session?.role == Role.CUSTOMER) { discover = false; selectedGenre = "Tất cả" } }
+    fun selectGenre(genre: String) { if (genre in discoverGenres) selectedGenre = genre }
     fun chooseShowtime(id: String) { if (!detailLoading && detailError.isEmpty() && !scheduleChecking) { clearScheduleSelection(); selectedShowtime = scheduleSlots.firstOrNull { it.id == id && canContinue(it) } } }
     fun continueSchedule() {
         tickCatalogClock()
         if (detailLoading || detailError.isNotEmpty() || scheduleChecking || selectedShowtime?.let { selected -> scheduleSlots.any { it.id == selected.id && canContinue(it) } } != true) return
-        if (movie?.let(DetailSchedule::ageLimit) == null) checkSelectedShowtime() else { ageSheet = true; underAgeSheet = false }
+        if (movie?.let(DetailSchedule::ageLimit) == null) checkSelectedShowtime() else { ageSheet = true; underAgeSheet = false; ageScanError = "" }
     }
     var ageSheet by mutableStateOf(false); private set
     var underAgeSheet by mutableStateOf(false); private set
-    fun showUnderAge() { if (ageSheet && !scheduleChecking) underAgeSheet = true }
+    var ageScanError by mutableStateOf(""); private set
     fun closeAgeSheet() { cancelShowtimeCheck(); ageSheet = false; underAgeSheet = false }
-    fun confirmAge() { if (ageSheet && !underAgeSheet && !scheduleChecking) checkSelectedShowtime() }
+    fun onNfcAgeRead(birthDate: String?) {
+        if (!ageSheet || underAgeSheet || scheduleChecking) return
+        val selected = selectedShowtime
+        if (selected == null) { closeAgeSheet(); return }
+        val limit = movie?.let(DetailSchedule::ageLimit) ?: return
+        if (birthDate.isNullOrBlank()) { ageScanError = "Không đọc được ngày sinh từ thẻ. Hãy thử lại."; return }
+        val screeningDate = runCatching { vietnamDate(java.util.Date(isoMillis(selected.startAt))) }.getOrNull()
+        val age = screeningDate?.let { CitizenIdAge.ageAt(birthDate, it) }
+        if (age == null) { ageScanError = "Không xác thực được ngày sinh trên chip. Kiểm tra thẻ và thử lại."; return }
+        ageScanError = ""
+        if (age < limit) { underAgeSheet = true; return }
+        checkSelectedShowtime()
+    }
+    fun nfcScanFailed(message: String) { if (ageSheet) ageScanError = message }
     private fun checkSelectedShowtime() {
         val selected = selectedShowtime ?: return
         val api = catalog ?: return
@@ -114,7 +135,11 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         clearScheduleSelection()
         movie = selectedMovie
         selectedShowtime = slot
-        checkSelectedShowtime()
+        if (DetailSchedule.ageLimit(selectedMovie) != null) {
+            ageSheet = true
+            underAgeSheet = false
+            ageScanError = ""
+        } else checkSelectedShowtime()
     }
     var catalogDate by mutableStateOf(""); private set
     var availableDates by mutableStateOf<List<String>>(emptyList()); private set
@@ -286,7 +311,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         when (screen) { Screen.VERIFY_EMAIL -> verificationLogin(); Screen.SIGNUP, Screen.STAFF -> navigate(Screen.LOGIN); Screen.VOUCHERS -> screen = voucherReturnScreen; Screen.TICKETS -> screen = Screen.HOME; Screen.SEAT_HANDOFF -> screen = Screen.SEAT_SUMMARY; Screen.SEAT_SUMMARY -> { screen = seatReturnScreen; if (screen == Screen.HOME) { selectedShowtime = null; movie = null } }; Screen.SHOWTIMES -> { cancelShowtimeCheck(); screen = Screen.DETAIL }; Screen.DETAIL -> { clearScheduleSelection(); detailEpoch++; detailRequest?.cancel(); detailLoading = false; movie = null; showtimes = emptyList(); screen = Screen.HOME }; Screen.PROFILE -> screen = home(); else -> Unit }
     }
     fun logout() {
-        query = ""; soon = false; movie = null; navigate(Screen.LOGIN)
+        query = ""; soon = false; discover = false; selectedGenre = "Tất cả"; movie = null; navigate(Screen.LOGIN)
         if (repository !is MockAccountAdapter) run { repo.logout() }
     }
     fun dismissNotice() { notice = null }

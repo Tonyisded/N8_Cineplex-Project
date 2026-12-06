@@ -30,7 +30,7 @@ class CatalogPreviewTest {
         }
         val vm = CineplexViewModel(MockAccountAdapter(MockAccountRepository()), catalog, { "2026-10-13" }, { 0L })
         vm.update(AuthForm(email = "user@cineplex.test", password = "123456")); vm.submit(); advanceUntilIdle()
-        vm.showSlot(chosen); advanceUntilIdle()
+        vm.showSlot(chosen); vm.onNfcAgeRead("100101"); advanceUntilIdle()
         assertEquals(Screen.SEAT_SUMMARY, vm.screen)
         assertEquals(chosen.id, vm.selectedShowtime?.id)
         assertEquals(Screen.HOME, vm.seatReturnScreen)
@@ -38,7 +38,7 @@ class CatalogPreviewTest {
         assertEquals(Screen.HOME, vm.screen)
         assertNull(vm.selectedShowtime)
         fresh = chosen.copy(availableSeats = 0)
-        vm.showSlot(chosen); advanceUntilIdle()
+        vm.showSlot(chosen); vm.onNfcAgeRead("100101"); advanceUntilIdle()
         assertEquals(Screen.HOME, vm.screen)
         assertNull(vm.selectedShowtime)
         assertEquals("Suất chiếu không còn khả dụng", vm.notice?.title)
@@ -67,6 +67,30 @@ class CatalogPreviewTest {
         assertTrue(vm.filteredMovies.isEmpty()); assertEquals(1,calls)
         vm.openTrailer(film); assertNotNull(vm.trailer); vm.back(); assertNull(vm.trailer)
         vm.openTrailer(film); vm.logout(); advanceUntilIdle(); assertNull(vm.trailer); assertTrue(vm.catalogShowtimes.isEmpty())
+    }
+    @Test fun discoverFiltersCurrentAndUpcomingCatalogByGenreWithoutChangingCatalogApi() = runTest(dispatcher) {
+        val action = MockMovies.all[0].copy(id = "action", name = "Action film", age = "P", genre = "Hành động · Viễn tưởng")
+        val drama = MockMovies.all[1].copy(id = "drama", name = "Drama film", age = "P", genre = "Chính kịch")
+        val upcoming = MockMovies.all[2].copy(id = "upcoming", name = "Upcoming film", age = "P", genre = "Chính kịch", soon = true)
+        fun slot(id: String) = ShowtimeDto("slot-$id", id, "fixture", "2026-10-13T10:00:00.000Z", "2026-10-13T12:00:00.000Z", "STANDARD_2D", "100000", "ACTIVE", AuditoriumDto("room", "Cinema 1", "STANDARD", 100, false), null, 20, 40)
+        val catalog = object : CatalogRepository {
+            override suspend fun dates() = listOf("2026-10-13")
+            override suspend fun movies(date: String) = CatalogDay(listOf(action, drama), listOf(slot(action.id), slot(drama.id)), "2026-10-13T00:00:00.000Z")
+            override suspend fun comingSoon() = listOf(upcoming)
+            override suspend fun movie(id: String) = listOf(action, drama, upcoming).first { it.id == id }
+            override suspend fun showtime(id: String) = ShowtimeResponse("2026-10-13T00:00:00.000Z", slot(id.removePrefix("slot-")))
+            override suspend fun showtimes(id: String, date: String) = ShowtimesResponse(date, listOf(slot(id)), "2026-10-13T00:00:00.000Z")
+        }
+        val vm = CineplexViewModel(MockAccountAdapter(MockAccountRepository()), catalog, { "2026-10-13" }, { 0L })
+        vm.update(AuthForm(email = "user@cineplex.test", password = "123456")); vm.submit(); advanceUntilIdle()
+        vm.selectTimeWindow(6)
+        vm.openDiscover(); advanceUntilIdle()
+        assertEquals(listOf("Tất cả", "Chính kịch", "Hành động", "Viễn tưởng"), vm.discoverGenres)
+        assertEquals(setOf("action", "drama", "upcoming"), vm.genreFilteredMovies.map { it.id }.toSet())
+        vm.selectGenre("Chính kịch")
+        assertEquals(setOf("drama", "upcoming"), vm.genreFilteredMovies.map { it.id }.toSet())
+        vm.selectGenre("Hành động")
+        assertEquals(listOf("action"), vm.genreFilteredMovies.map { it.id })
     }
     @Test fun halfOpenTimeWindowsDoNotOverlapAndCanceledSlotsAreNeverVisible() {
         val noon = slot("noon","05:00")
