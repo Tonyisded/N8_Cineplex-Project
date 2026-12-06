@@ -14,7 +14,7 @@ import { OAuth2Client } from "google-auth-library";
 import { PrismaService } from "../prisma.service.js";
 import type { User } from "../generated/prisma/client.js";
 import { MailService } from "./mail.service.js";
-import { CccdService } from "./cccd.js";
+import { CccdSessionService } from "./cccd-session.service.js";
 import { ageInVietnam, birthDateIso } from "./age-policy.js";
 import type {
   CccdVerificationDto,
@@ -58,7 +58,7 @@ export class AuthService {
     private readonly db: PrismaService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
-    private readonly cccd?: CccdService,
+    private readonly cccdSessions?: CccdSessionService,
   ) {}
   private secret(p: Purpose) {
     return this.config.getOrThrow<string>(
@@ -170,49 +170,62 @@ export class AuthService {
       }),
     );
   }
-  private cccdVerifier() {
-    return this.cccd ?? new CccdService(this.config);
+  private requireCccdSessions() {
+    if (!this.cccdSessions) {
+      throw new ServiceUnavailableException(
+        failure(
+          "CCCD_SERVICE_UNAVAILABLE",
+          "Dịch vụ xác thực CCCD chưa sẵn sàng.",
+        ),
+      );
+    }
+    return this.cccdSessions;
   }
   async register(input: RegisterDto) {
     const now = new Date();
-    const verified = input.cccd
-      ? this.cccdVerifier().verify(input.cccd, now)
+    const reserved = input.cccdVerificationToken
+      ? this.requireCccdSessions().reserveVerificationToken(
+          input.cccdVerificationToken,
+          "SIGNUP",
+        )
       : null;
-    if (verified) {
-      const existingCccd = await this.db.user.findUnique({
-        where: { cccdHash: verified.cccdHash },
-      });
-      if (existingCccd)
-        throw new ConflictException(
-          failure(
-            "CCCD_ALREADY_USED",
-            "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
-          ),
-        );
-    }
     let u: User;
     try {
+      if (reserved) {
+        const existingCccd = await this.db.user.findUnique({
+          where: { cccdHash: reserved.cccdHash },
+        });
+        if (existingCccd)
+          throw new ConflictException(
+            failure(
+              "CCCD_ALREADY_USED",
+              "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
+            ),
+          );
+      }
       u = await this.db.user.create({
         data: {
           email: input.email,
           fullName: input.fullName,
           passwordHash: await argon2.hash(input.password),
           role: "CUSTOMER",
-          ...(verified
+          ...(reserved
             ? {
-                birthDate: new Date(`${verified.birthDate}T00:00:00.000Z`),
+                birthDate: new Date(`${reserved.birthDate}T00:00:00.000Z`),
                 cccdVerifiedAt: now,
-                cccdHash: verified.cccdHash,
+                cccdHash: reserved.cccdHash,
               }
             : {}),
         },
       });
+      reserved?.commit();
     } catch (e) {
+      reserved?.release();
       if ((e as { code?: string }).code === "P2002") {
         if (
-          verified &&
+          reserved &&
           (await this.db.user.findUnique({
-            where: { cccdHash: verified.cccdHash },
+            where: { cccdHash: reserved.cccdHash },
           }))
         )
           throw new ConflictException(
@@ -253,18 +266,22 @@ export class AuthService {
         ),
       );
     const now = new Date();
-    const verified = this.cccdVerifier().verify(input, now);
-    const existing = await this.db.user.findUnique({
-      where: { cccdHash: verified.cccdHash },
-    });
-    if (existing && existing.id !== u.id)
-      throw new ConflictException(
-        failure(
-          "CCCD_ALREADY_USED",
-          "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
-        ),
-      );
+    const reserved = this.requireCccdSessions().reserveVerificationToken(
+      input.cccdVerificationToken,
+      "PROFILE_VERIFY",
+      u.id,
+    );
     try {
+      const existing = await this.db.user.findUnique({
+        where: { cccdHash: reserved.cccdHash },
+      });
+      if (existing && existing.id !== u.id)
+        throw new ConflictException(
+          failure(
+            "CCCD_ALREADY_USED",
+            "Thẻ CCCD này đã được liên kết với một tài khoản khác.",
+          ),
+        );
       const updated = await this.db.user.updateMany({
         where: {
           id: u.id,
@@ -273,9 +290,9 @@ export class AuthService {
           cccdVerifiedAt: null,
         },
         data: {
-          birthDate: new Date(`${verified.birthDate}T00:00:00.000Z`),
+          birthDate: new Date(`${reserved.birthDate}T00:00:00.000Z`),
           cccdVerifiedAt: now,
-          cccdHash: verified.cccdHash,
+          cccdHash: reserved.cccdHash,
         },
       });
       if (!updated.count)
@@ -285,7 +302,9 @@ export class AuthService {
             "Tài khoản này đã xác thực độ tuổi bằng CCCD.",
           ),
         );
+      reserved.commit();
     } catch (e) {
+      reserved.release();
       if ((e as { code?: string }).code === "P2002")
         throw new ConflictException(
           failure(

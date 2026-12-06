@@ -129,7 +129,7 @@ class AuthApiViewModelTest {
         // With CCCD scanned -> sends payload and clears from memory after submit
         vm.navigate(Screen.SIGNUP)
         vm.update(AuthForm("New User 2", "new2@example.test", "secret-8", "secret-8", true))
-        val payload = CccdPayload("dg1-fixture", "sod-fixture", "2008-12-06")
+        val payload = CccdPayload("cccd-token-fixture", "2008-12-06")
         vm.onSignupCccdScanned(payload)
         vm.submit(); advanceUntilIdle()
         assertEquals(Screen.VERIFY_EMAIL, vm.screen)

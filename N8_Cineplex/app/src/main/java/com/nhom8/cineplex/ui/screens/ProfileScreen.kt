@@ -101,13 +101,12 @@ private fun ProfileContent(vm: CineplexViewModel, session: Session, role: String
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
     val cccdScanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val dg1 = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_DG1_BASE64)
-            val sod = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_SOD_BASE64)
+            val token = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_VERIFICATION_TOKEN)
             val dob = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_BIRTH_DATE_ISO)
-            if (!dg1.isNullOrBlank() && !sod.isNullOrBlank() && !dob.isNullOrBlank()) {
-                vm.submitAccountCccd(CccdPayload(dg1, sod, dob))
+            if (!token.isNullOrBlank() && !dob.isNullOrBlank()) {
+                vm.submitAccountCccd(CccdPayload(token, dob))
             } else {
-                vm.onAccountCccdFailed("Không đọc đủ dữ liệu chip CCCD. Vui lòng thử lại.")
+                vm.onAccountCccdFailed("Không nhận được kết quả xác thực CCCD. Vui lòng thử lại.")
             }
         } else {
             val msg = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_ERROR)
@@ -154,7 +153,12 @@ private fun ProfileContent(vm: CineplexViewModel, session: Session, role: String
                         Text(vm.cccdVerifyError, color = C.Error, fontWeight = FontWeight.Medium)
                     }
                     Button(
-                        onClick = { cccdScanner.launch(android.content.Intent(context, CitizenIdNfcActivity::class.java)) },
+                        onClick = {
+                            cccdScanner.launch(
+                                android.content.Intent(context, CitizenIdNfcActivity::class.java)
+                                    .putExtra(CitizenIdNfcActivity.EXTRA_PURPOSE, CitizenIdNfcActivity.PURPOSE_PROFILE_VERIFY)
+                            )
+                        },
                         enabled = !vm.cccdVerifying && !vm.loading,
                         colors = ButtonDefaults.buttonColors(containerColor = C.Error),
                         shape = RoundedCornerShape(12.dp),

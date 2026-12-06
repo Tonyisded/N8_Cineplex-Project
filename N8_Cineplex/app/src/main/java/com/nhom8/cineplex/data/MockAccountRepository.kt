@@ -63,7 +63,7 @@ class MockAccountRepository {
     fun register(form: AuthForm, cccd: CccdPayload? = null): Map<String, String> {
         val errors = validate(form, true)
         if (errors.isEmpty()) {
-            if (cccd != null && accounts.any { it.cccdKey == cccd.dg1 }) {
+            if (cccd != null && accounts.any { it.cccdKey == cccd.verificationToken }) {
                 throw ApiFailure("CCCD_ALREADY_USED", "Thẻ CCCD này đã được liên kết với một tài khoản khác.")
             }
             accounts.add(
@@ -75,7 +75,7 @@ class MockAccountRepository {
                     false,
                     birthDate = cccd?.birthDateIso,
                     cccdVerifiedAt = if (cccd != null) "2026-01-01T00:00:00Z" else null,
-                    cccdKey = cccd?.dg1,
+                    cccdKey = cccd?.verificationToken,
                 )
             )
         }
@@ -86,12 +86,12 @@ class MockAccountRepository {
             ?: throw ApiFailure("ACCOUNT_UNAVAILABLE", "Không tìm thấy tài khoản.")
         if (account.role != Role.CUSTOMER) throw ApiFailure("ROLE_FORBIDDEN", "Tài khoản nhân viên không cần xác thực CCCD.")
         if (account.cccdVerifiedAt != null) throw ApiFailure("CCCD_ALREADY_VERIFIED", "Tài khoản này đã xác thực độ tuổi bằng CCCD.")
-        if (accounts.any { it !== account && it.cccdKey == cccd.dg1 }) {
+        if (accounts.any { it !== account && it.cccdKey == cccd.verificationToken }) {
             throw ApiFailure("CCCD_ALREADY_USED", "Thẻ CCCD này đã được liên kết với một tài khoản khác.")
         }
         account.birthDate = cccd.birthDateIso
         account.cccdVerifiedAt = "2026-01-01T00:00:00Z"
-        account.cccdKey = cccd.dg1
+        account.cccdKey = cccd.verificationToken
         return toSession(account)
     }
     companion object { val process = MockAccountRepository() }

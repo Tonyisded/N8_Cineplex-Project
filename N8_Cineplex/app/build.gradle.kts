@@ -14,8 +14,8 @@ android {
         applicationId = "com.nhom8.cineplex"
         minSdk = 24
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.11"
+        versionCode = 13
+        versionName = "1.12"
 
         buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${providers.gradleProperty("firebaseApplicationId").getOrElse("")}\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty("firebaseApiKey").getOrElse("")}\"")
@@ -53,6 +53,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.5.3")
     implementation("androidx.camera:camera-view:1.5.3")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("org.jmrtd:jmrtd:0.8.9")
     implementation("net.sf.scuba:scuba-smartcards:0.0.21")
     implementation("net.sf.scuba:scuba-sc-android:0.0.27")

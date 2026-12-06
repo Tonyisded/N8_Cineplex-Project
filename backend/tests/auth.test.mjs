@@ -11,6 +11,8 @@ import { JwtService } from "@nestjs/jwt";
 import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { AuthService } from "../dist/auth/auth.service.js";
+import { CccdService } from "../dist/auth/cccd.js";
+import { CccdSessionService } from "../dist/auth/cccd-session.service.js";
 import { normalizeAvatar } from "../dist/auth/avatar.service.js";
 import { VerifiedEmailGuard, RoleGuard } from "../dist/auth/guards.js";
 import { PrismaService } from "../dist/prisma.service.js";
@@ -100,9 +102,60 @@ function fixture() {
       return true;
     },
   };
-  const config = new ConfigService(configValues),
-    auth = new AuthService(db, config, mail);
-  return { rows, emails, db, mail, auth };
+  const config = new ConfigService(configValues);
+  const cccd = new CccdService(config);
+  const faceClient = {
+    extractChipFace: async () => ({
+      ok: true,
+      chipEmbedding: Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0)),
+      frontToChipSimilarity: 0.78,
+    }),
+    verifySelfie: async () => ({
+      ok: true,
+      matched: true,
+      similarity: 0.72,
+      selfieToChallengeSimilarity: 0.85,
+    }),
+  };
+  const cccdSessions = new CccdSessionService(db, config, cccd, faceClient);
+  const auth = new AuthService(db, config, mail, cccdSessions);
+  const completeCccdEkyc = async (fx, purpose, user) => {
+    const now = new Date("2026-12-06T00:00:00+07:00");
+    const fakeImg = Buffer.alloc(128, 0x55).toString("base64");
+    const s = cccdSessions.createSession(purpose, user, now);
+    await cccdSessions.precheck(
+      s.sessionId,
+      {
+        id12: fx.id12,
+        birthDate: fx.birthDate,
+        expiryDate: fx.expiryDate,
+        sex: fx.sex,
+      },
+      user,
+      now,
+    );
+    await cccdSessions.verifyChip(
+      s.sessionId,
+      {
+        dg1: fx.dg1,
+        dg2: fx.dg2,
+        dg15: fx.dg15,
+        sod: fx.sod,
+        aaSignature: fx.signChallenge(Buffer.from(s.chipChallenge, "base64")),
+        frontFaceCrop: fakeImg,
+      },
+      user,
+      now,
+    );
+    const face = await cccdSessions.verifyFace(
+      s.sessionId,
+      { selfie: fakeImg, challengeFrame: fakeImg },
+      user,
+      now,
+    );
+    return face.cccdVerificationToken;
+  };
+  return { rows, emails, db, mail, auth, cccdSessions, completeCccdEkyc };
 }
 async function registered(f, email = "customer@example.test") {
   return f.auth.register({
@@ -580,7 +633,7 @@ test("legacy tokens require verification and verification remains available", as
   assert.ok((await login(f)).accessToken);
 });
 
-test("register with CCCD and POST /me/cccd-verify enforce 1 CCCD per account, expose birthDate/age, and exempt STAFF/ADMIN", async () => {
+test("register with CCCD token and POST /me/cccd-verify enforce 1 CCCD per account, single-use token, birthDate/age, and exempt STAFF/ADMIN", async () => {
   const f = fixture();
   const cccd1 = buildCccdFixture({
     birthDate: "2008-12-06",
@@ -591,13 +644,14 @@ test("register with CCCD and POST /me/cccd-verify enforce 1 CCCD per account, ex
     random6: "445566",
   });
 
-  // New account WITH CCCD at signup
-  const reg1 = await f.auth.register({
+  // New account WITH CCCD token at signup
+  const token1 = await f.completeCccdEkyc(cccd1, "SIGNUP");
+  await f.auth.register({
     email: "user1@example.test",
     fullName: "User One",
     password: "test-password-8",
     consent: true,
-    cccd: { dg1: cccd1.dg1, sod: cccd1.sod },
+    cccdVerificationToken: token1,
   });
   await f.auth.verifyEmail(f.emails.at(-1).token);
   const s1 = await login(f, "user1@example.test");
@@ -606,17 +660,20 @@ test("register with CCCD and POST /me/cccd-verify enforce 1 CCCD per account, ex
   assert.equal(typeof s1.user.age, "number");
   assert.ok(s1.user.serverTime);
 
-  // Registering another account with the SAME CCCD fails (1 CCCD = 1 account)
+  // Replaying the same single-use token is rejected
   await rejectsCode(
     f.auth.register({
-      email: "dup-cccd@example.test",
-      fullName: "Dup User",
+      email: "replay@example.test",
+      fullName: "Replay User",
       password: "test-password-8",
       consent: true,
-      cccd: { dg1: cccd1.dg1, sod: cccd1.sod },
+      cccdVerificationToken: token1,
     }),
-    "CCCD_ALREADY_USED",
+    "CCCD_TOKEN_REPLAYED",
   );
+
+  // Trying to start a new eKYC with the SAME CCCD is blocked right at Step 2 precheck
+  await rejectsCode(f.completeCccdEkyc(cccd1, "SIGNUP"), "CCCD_ALREADY_USED");
 
   // Option B: Registering WITHOUT CCCD succeeds; user can verify later via verifyCccd
   const reg2 = await registered(f, "legacy@example.test");
@@ -626,43 +683,44 @@ test("register with CCCD and POST /me/cccd-verify enforce 1 CCCD per account, ex
   assert.equal(s2.user.cccdVerifiedAt, null);
   assert.equal(s2.user.age, null);
 
-  // Legacy account cannot reuse cccd1
+  // Legacy account cannot reuse cccd1 (blocked immediately in precheck)
   await rejectsCode(
-    f.auth.verifyCccd(f.rows.get(reg2.userId), {
-      dg1: cccd1.dg1,
-      sod: cccd1.sod,
-    }),
+    f.completeCccdEkyc(cccd1, "PROFILE_VERIFY", f.rows.get(reg2.userId)),
     "CCCD_ALREADY_USED",
   );
 
   // Legacy account verifies with cccd2 -> succeeds once, then locked against re-verify
+  const token2 = await f.completeCccdEkyc(
+    cccd2,
+    "PROFILE_VERIFY",
+    f.rows.get(reg2.userId),
+  );
   const verifiedProfile = await f.auth.verifyCccd(f.rows.get(reg2.userId), {
-    dg1: cccd2.dg1,
-    sod: cccd2.sod,
+    cccdVerificationToken: token2,
   });
   assert.equal(verifiedProfile.birthDate, "2005-05-05");
   assert.ok(verifiedProfile.cccdVerifiedAt);
   assert.equal(typeof verifiedProfile.age, "number");
   await rejectsCode(
     f.auth.verifyCccd(f.rows.get(reg2.userId), {
-      dg1: cccd2.dg1,
-      sod: cccd2.sod,
+      cccdVerificationToken: token2,
     }),
     "CCCD_ALREADY_VERIFIED",
   );
 
   // STAFF / ADMIN are exempt and cannot call verifyCccd
-  f.rows.get(reg1.userId).role = "STAFF";
-  f.rows.get(reg1.userId).birthDate = null;
-  f.rows.get(reg1.userId).cccdVerifiedAt = null;
+  const staffRow = f.rows.get(s1.user.id);
+  staffRow.role = "STAFF";
+  staffRow.birthDate = null;
+  staffRow.cccdVerifiedAt = null;
   const staffSession = await login(f, "user1@example.test", "STAFF");
   assert.equal(staffSession.user.birthDate, null);
   assert.equal(staffSession.user.age, null);
   await rejectsCode(
-    f.auth.verifyCccd(f.rows.get(reg1.userId), {
-      dg1: cccd2.dg1,
-      sod: cccd2.sod,
+    f.auth.verifyCccd(staffRow, {
+      cccdVerificationToken: token2,
     }),
     "ROLE_FORBIDDEN",
   );
+  f.cccdSessions.onModuleDestroy();
 });

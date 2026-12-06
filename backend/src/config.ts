@@ -183,10 +183,46 @@ export function validateEnvironment(env: Record<string, unknown>) {
   const cccdHashSecret = String(env.CCCD_HASH_SECRET ?? "").trim();
   if (cccdHashSecret && cccdHashSecret.length < 32)
     throw new Error("CCCD_HASH_SECRET must contain at least 32 characters");
+  const rawCccdCheckExpiry = String(env.CCCD_CHECK_EXPIRY ?? "true");
+  if (!["true", "false"].includes(rawCccdCheckExpiry))
+    throw new Error("CCCD_CHECK_EXPIRY must be true or false");
+  const ekycFaceUrl = String(
+    env.EKYC_FACE_URL ?? "http://ekyc-face:8090",
+  ).trim();
+  let parsedFaceUrl: URL;
+  try {
+    parsedFaceUrl = new URL(ekycFaceUrl);
+    if (!["http:", "https:"].includes(parsedFaceUrl.protocol))
+      throw new Error("invalid");
+  } catch {
+    throw new Error("EKYC_FACE_URL must be a valid HTTP(S) URL");
+  }
+  const ekycFaceSecret = String(env.EKYC_FACE_SECRET ?? "").trim();
+  if (ekycFaceSecret && ekycFaceSecret.length < 16)
+    throw new Error("EKYC_FACE_SECRET must contain at least 16 characters");
+  const faceMatchThreshold = Number(env.CCCD_FACE_MATCH_THRESHOLD ?? 0.4);
+  if (
+    !Number.isFinite(faceMatchThreshold) ||
+    faceMatchThreshold < 0.1 ||
+    faceMatchThreshold > 0.95
+  )
+    throw new Error("CCCD_FACE_MATCH_THRESHOLD must be between 0.1 and 0.95");
+  const frontChipThreshold = Number(env.CCCD_FRONT_CHIP_THRESHOLD ?? 0.35);
+  if (
+    !Number.isFinite(frontChipThreshold) ||
+    frontChipThreshold < 0.1 ||
+    frontChipThreshold > 0.95
+  )
+    throw new Error("CCCD_FRONT_CHIP_THRESHOLD must be between 0.1 and 0.95");
   return {
     ...env,
     CCCD_CSCA_PEM_PATH: cccdCscaPath || undefined,
     CCCD_HASH_SECRET: cccdHashSecret || undefined,
+    CCCD_CHECK_EXPIRY: rawCccdCheckExpiry === "true",
+    EKYC_FACE_URL: parsedFaceUrl.href.replace(/\/$/, ""),
+    EKYC_FACE_SECRET: ekycFaceSecret || undefined,
+    CCCD_FACE_MATCH_THRESHOLD: faceMatchThreshold,
+    CCCD_FRONT_CHIP_THRESHOLD: frontChipThreshold,
     ANDROID_MIN_VERSION_CODE: minimum,
     ANDROID_LATEST_VERSION_CODE: latest,
     ANDROID_APK_PATH: apkPath,

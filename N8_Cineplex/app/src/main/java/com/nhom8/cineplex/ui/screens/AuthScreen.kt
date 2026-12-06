@@ -60,18 +60,23 @@ private fun AuthPanel(vm: CineplexViewModel, modifier: Modifier) {
     val context = LocalContext.current
     val cccdScanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val dg1 = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_DG1_BASE64)
-            val sod = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_SOD_BASE64)
+            val token = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_VERIFICATION_TOKEN)
             val dob = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_BIRTH_DATE_ISO)
-            if (!dg1.isNullOrBlank() && !sod.isNullOrBlank() && !dob.isNullOrBlank()) {
-                vm.onSignupCccdScanned(CccdPayload(dg1, sod, dob))
+            if (!token.isNullOrBlank() && !dob.isNullOrBlank()) {
+                vm.onSignupCccdScanned(CccdPayload(token, dob))
             } else {
-                vm.onSignupCccdFailed("Không đọc đủ dữ liệu chip CCCD. Vui lòng thử lại.")
+                vm.onSignupCccdFailed("Không nhận được kết quả xác thực CCCD. Vui lòng thử lại.")
             }
         } else {
             val msg = result.data?.getStringExtra(CitizenIdNfcActivity.EXTRA_ERROR)
             if (!msg.isNullOrBlank()) vm.onSignupCccdFailed(msg)
         }
+    }
+    fun launchSignupCccd() {
+        cccdScanner.launch(
+            android.content.Intent(context, CitizenIdNfcActivity::class.java)
+                .putExtra(CitizenIdNfcActivity.EXTRA_PURPOSE, CitizenIdNfcActivity.PURPOSE_SIGNUP)
+        )
     }
     fun submit() { manager.clearFocus(); vm.submit(); vm.errors.keys.firstOrNull()?.let { focus[it]?.requestFocus() } }
     LaunchedEffect(vm.success) { if(vm.success) focus.getValue("password").requestFocus() }
@@ -115,12 +120,12 @@ private fun AuthPanel(vm: CineplexViewModel, modifier: Modifier) {
                     Text("Xác thực độ tuổi bằng CCCD gắn chip", fontWeight = FontWeight.Bold)
                     if (scanned != null) {
                         val displayDob = runCatching { displayCalendarDate(scanned.birthDateIso) }.getOrDefault(scanned.birthDateIso)
-                        Text("✓ Đã đọc chip CCCD · Ngày sinh: $displayDob", color = C.Success, fontWeight = FontWeight.SemiBold)
+                        Text("✓ Đã xác thực CCCD & khuôn mặt · Ngày sinh: $displayDob", color = C.Success, fontWeight = FontWeight.SemiBold)
                         Muted("Mỗi thẻ CCCD chỉ gắn với một tài khoản. Sau khi tạo tài khoản, bạn không cần quét lại mỗi lần đặt vé.")
-                        ActionButton("Quét lại CCCD", { cccdScanner.launch(android.content.Intent(context, CitizenIdNfcActivity::class.java)) }, Modifier.fillMaxWidth(), secondary = true, loading = vm.loading)
+                        ActionButton("Xác thực lại CCCD", ::launchSignupCccd, Modifier.fillMaxWidth(), secondary = true, loading = vm.loading)
                     } else {
-                        Muted("Quét chip CCCD một lần để xác thực độ tuổi đặt phim K, T13, T16, T18. Nếu chưa có thẻ lúc này, bạn có thể chọn Quét sau (tạm thời chỉ đặt được phim nhãn P).")
-                        ActionButton("Quét CCCD gắn chip", { cccdScanner.launch(android.content.Intent(context, CitizenIdNfcActivity::class.java)) }, Modifier.fillMaxWidth().testTag("signup-cccd-scan"), secondary = true, loading = vm.loading)
+                        Muted("Xác thực 1 lần (chụp 2 mặt thẻ + quét chip NFC + đối khớp khuôn mặt) để mở khóa phim K, T13, T16, T18. Nếu chưa có thẻ lúc này, bạn có thể chọn Quét sau (tạm thời chỉ đặt được phim nhãn P).")
+                        ActionButton("Xác thực CCCD & khuôn mặt", ::launchSignupCccd, Modifier.fillMaxWidth().testTag("signup-cccd-scan"), secondary = true, loading = vm.loading)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Checkbox(
                                 checked = vm.deferSignupCccd,

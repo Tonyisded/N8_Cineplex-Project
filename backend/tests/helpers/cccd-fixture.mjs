@@ -2,6 +2,8 @@ import {
   constants,
   createHash,
   generateKeyPairSync,
+  privateEncrypt,
+  randomBytes,
   sign as cryptoSign,
 } from "node:crypto";
 
@@ -92,7 +94,7 @@ function dn(country, cn) {
   );
 }
 
-function buildSelfOrSignedCert({
+function buildCert({
   subjectCountry = "VN",
   subjectCn = "VN Document Signer Test",
   issuerCountry = subjectCountry,
@@ -166,23 +168,167 @@ export function buildDg1({
   const line2 = `${line2Prefix}${composite}`;
   const line3 = "NGUYEN<<VAN<AN<<<<<<<<<<<<<<<<";
   const mrz = `${line1}${line2}${line3}`;
+  const expiryDate = `20${expiryYYMMDD.slice(0, 2)}-${expiryYYMMDD.slice(2, 4)}-${expiryYYMMDD.slice(4, 6)}`;
   return {
     id12,
+    birthDate,
+    expiryDate,
+    sex,
     mrz,
     bytes: tlv([0x61], tlv([0x5f, 0x1f], Buffer.from(mrz, "ascii"))),
   };
 }
 
+export function buildDg2({ format = "jp2" } = {}) {
+  const facHeader = Buffer.concat([
+    Buffer.from("FAC\0", "ascii"),
+    Buffer.alloc(42, 0x01),
+  ]);
+  let imgPayload;
+  if (format === "jpeg") {
+    imgPayload = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+      Buffer.from("JFIF\0", "ascii"),
+      Buffer.alloc(128, 0x42),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+  } else if (format === "j2k") {
+    imgPayload = Buffer.concat([
+      Buffer.from([0xff, 0x4f, 0xff, 0x51]),
+      Buffer.alloc(128, 0x33),
+    ]);
+  } else {
+    imgPayload = Buffer.concat([
+      Buffer.from([
+        0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a,
+      ]),
+      Buffer.alloc(128, 0x24),
+    ]);
+  }
+  const bdb = Buffer.concat([facHeader, imgPayload]);
+  const bytes = tlv(
+    [0x75],
+    tlv([0x7f, 0x61], tlv([0x7f, 0x60], tlv([0x5f, 0x2e], bdb))),
+  );
+  return { bytes, imgPayload, format };
+}
+
+export function buildDg13(id12, fullName = "NGUYEN VAN AN") {
+  const content = Buffer.from(`ID:${id12}|NAME:${fullName}`, "utf8");
+  return tlv([0x6d], content);
+}
+
+export function buildDg15({ aaAlgorithm = "rsa-sha256" } = {}) {
+  if (aaAlgorithm.startsWith("rsa")) {
+    const kp = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const spki = kp.publicKey.export({ type: "spki", format: "der" });
+    const bytes = tlv([0x6f], spki);
+    const signChallenge = (challenge) => {
+      const k = 256; // 2048-bit modulus
+      const isSha1 = aaAlgorithm === "rsa-sha1";
+      const hashAlg = isSha1 ? "sha1" : "sha256";
+      const hashLen = isSha1 ? 20 : 32;
+      const trailer = isSha1 ? Buffer.from([0xbc]) : Buffer.from([0x34, 0xcc]);
+      const m1Len = k - 1 - hashLen - trailer.length;
+      const m1 = randomBytes(m1Len);
+      const digest = createHash(hashAlg).update(m1).update(challenge).digest();
+      const block = Buffer.concat([Buffer.from([0x6a]), m1, digest, trailer]);
+      return privateEncrypt(
+        { key: kp.privateKey, padding: constants.RSA_NO_PADDING },
+        block,
+      );
+    };
+    return { bytes, keyPair: kp, signChallenge };
+  }
+
+  const kp = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spki = kp.publicKey.export({ type: "spki", format: "der" });
+  const bytes = tlv([0x6f], spki);
+  const dsaEncoding = aaAlgorithm === "ecdsa-der" ? "der" : "ieee-p1363";
+  const signChallenge = (challenge) =>
+    cryptoSign("sha256", challenge, { key: kp.privateKey, dsaEncoding });
+  return { bytes, keyPair: kp, signChallenge };
+}
+
+let cachedDefaultCsca = null;
+function defaultCsca() {
+  if (!cachedDefaultCsca) {
+    cachedDefaultCsca = buildCscaRoot({
+      country: "VN",
+      cn: "VN Default Test CSCA",
+    });
+  }
+  return cachedDefaultCsca;
+}
+
+export function buildCscaRoot({
+  country = "VN",
+  cn = "VN CSCA Root Test",
+} = {}) {
+  const keyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const certSigAlgOid = "1.2.840.113549.1.1.11";
+  const certSigAlgParams = tlv([0x05], Buffer.alloc(0));
+  const certSignFn = (data, key) =>
+    cryptoSign("sha256", data, { key, padding: constants.RSA_PKCS1_PADDING });
+  const cert = buildCert({
+    subjectCountry: country,
+    subjectCn: cn,
+    serial: 1,
+    publicKey: keyPair.publicKey,
+    signingKey: keyPair.privateKey,
+    sigAlgOid: certSigAlgOid,
+    sigAlgParams: certSigAlgParams,
+    signFn: certSignFn,
+  });
+  const b64 = cert.der
+    .toString("base64")
+    .match(/.{1,64}/g)
+    .join("\n");
+  return {
+    country,
+    cn,
+    der: cert.der,
+    privateKey: keyPair.privateKey,
+    certSigAlgOid,
+    certSigAlgParams,
+    certSignFn,
+    pem: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`,
+  };
+}
+
+export function buildMasterListMl(cscaRoots) {
+  const certSet = setOf(...cscaRoots.map((c) => c.der));
+  const mlContent = seq(intDer(0), certSet);
+  const sha256Oid = "2.16.840.1.101.3.4.2.1";
+  const signedData = seq(
+    intDer(3),
+    setOf(algId(sha256Oid)),
+    seq(oidDer("2.23.136.1.1.2"), tlv([0xa0], octStr(mlContent))),
+    setOf(),
+  );
+  return seq(oidDer("1.2.840.113549.1.7.2"), tlv([0xa0], signedData));
+}
+
 export function buildCccdFixture({
   birthDate = "2008-12-06",
+  expiryYYMMDD = "331206",
+  sex = "M",
   random6 = "012345",
   algorithm = "rsa-pkcs1", // rsa-pkcs1 | rsa-pss | ecdsa-p256-der | ecdsa-p256-p1363 | ecdsa-brainpool
   country = "VN",
   csca = null,
+  selfSigned = false,
   dg1Override = null,
+  dg2Format = "jp2",
+  includeDg13 = false,
+  includeDg15 = true,
+  aaAlgorithm = "rsa-sha256",
 } = {}) {
-  const dg1 = buildDg1({ birthDate, random6 });
+  const dg1 = buildDg1({ birthDate, expiryYYMMDD, sex, random6 });
   const dg1Bytes = dg1Override ?? dg1.bytes;
+  const dg2 = buildDg2({ format: dg2Format });
+  const dg13Bytes = includeDg13 ? buildDg13(dg1.id12) : null;
+  const dg15 = includeDg15 ? buildDg15({ aaAlgorithm }) : null;
 
   let keyPair;
   let sigAlgOid;
@@ -244,25 +390,45 @@ export function buildCccdFixture({
             ? cryptoSign("sha256", data, { key, dsaEncoding: "der" })
             : signFn(data, key);
 
-  const dsCert = buildSelfOrSignedCert({
+  const effectiveCsca = selfSigned
+    ? null
+    : (csca ??
+      (country === "VN"
+        ? defaultCsca()
+        : buildCscaRoot({ country, cn: `${country} CSCA` })));
+
+  const dsCert = buildCert({
     subjectCountry: country,
-    subjectCn: "VN Document Signer",
-    issuerCountry: csca ? csca.country : country,
-    issuerCn: csca ? csca.cn : "VN Document Signer",
+    subjectCn: `${country} Document Signer`,
+    issuerCountry: effectiveCsca ? effectiveCsca.country : country,
+    issuerCn: effectiveCsca ? effectiveCsca.cn : `${country} Document Signer`,
     serial: 20261206,
     publicKey: keyPair.publicKey,
-    signingKey: csca ? csca.privateKey : keyPair.privateKey,
-    sigAlgOid: csca ? csca.certSigAlgOid : certSigAlgOid,
-    sigAlgParams: csca ? csca.certSigAlgParams : certSigAlgParams,
-    signFn: csca ? csca.certSignFn : certSignFn,
+    signingKey: effectiveCsca ? effectiveCsca.privateKey : keyPair.privateKey,
+    sigAlgOid: effectiveCsca ? effectiveCsca.certSigAlgOid : certSigAlgOid,
+    sigAlgParams: effectiveCsca
+      ? effectiveCsca.certSigAlgParams
+      : certSigAlgParams,
+    signFn: effectiveCsca ? effectiveCsca.certSignFn : certSignFn,
   });
 
   const sha256Oid = "2.16.840.1.101.3.4.2.1";
-  const ldsBytes = seq(
-    intDer(0),
-    algId(sha256Oid),
-    seq(seq(intDer(1), octStr(createHash("sha256").update(dg1Bytes).digest()))),
-  );
+  const dgEntries = [
+    seq(intDer(1), octStr(createHash("sha256").update(dg1Bytes).digest())),
+    seq(intDer(2), octStr(createHash("sha256").update(dg2.bytes).digest())),
+  ];
+  if (dg13Bytes) {
+    dgEntries.push(
+      seq(intDer(13), octStr(createHash("sha256").update(dg13Bytes).digest())),
+    );
+  }
+  if (dg15) {
+    dgEntries.push(
+      seq(intDer(15), octStr(createHash("sha256").update(dg15.bytes).digest())),
+    );
+  }
+
+  const ldsBytes = seq(intDer(0), algId(sha256Oid), seq(...dgEntries));
   const ldsDigest = createHash("sha256").update(ldsBytes).digest();
 
   const signedAttrList = Buffer.concat([
@@ -296,43 +462,20 @@ export function buildCccdFixture({
 
   return {
     id12: dg1.id12,
+    birthDate: dg1.birthDate,
+    expiryDate: dg1.expiryDate,
+    sex: dg1.sex,
     dg1Bytes,
+    dg2Bytes: dg2.bytes,
+    dg13Bytes,
+    dg15Bytes: dg15?.bytes ?? null,
     sodBytes,
     dg1: dg1Bytes.toString("base64"),
+    dg2: dg2.bytes.toString("base64"),
+    dg13: dg13Bytes ? dg13Bytes.toString("base64") : undefined,
+    dg15: dg15 ? dg15.bytes.toString("base64") : undefined,
     sod: sodBytes.toString("base64"),
-  };
-}
-
-export function buildCscaRoot({
-  country = "VN",
-  cn = "VN CSCA Root Test",
-} = {}) {
-  const keyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const certSigAlgOid = "1.2.840.113549.1.1.11";
-  const certSigAlgParams = tlv([0x05], Buffer.alloc(0));
-  const certSignFn = (data, key) =>
-    cryptoSign("sha256", data, { key, padding: constants.RSA_PKCS1_PADDING });
-  const cert = buildSelfOrSignedCert({
-    subjectCountry: country,
-    subjectCn: cn,
-    serial: 1,
-    publicKey: keyPair.publicKey,
-    signingKey: keyPair.privateKey,
-    sigAlgOid: certSigAlgOid,
-    sigAlgParams: certSigAlgParams,
-    signFn: certSignFn,
-  });
-  const b64 = cert.der
-    .toString("base64")
-    .match(/.{1,64}/g)
-    .join("\n");
-  return {
-    country,
-    cn,
-    privateKey: keyPair.privateKey,
-    certSigAlgOid,
-    certSigAlgParams,
-    certSignFn,
-    pem: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`,
+    signChallenge: (challenge) =>
+      dg15 ? dg15.signChallenge(challenge).toString("base64") : undefined,
   };
 }

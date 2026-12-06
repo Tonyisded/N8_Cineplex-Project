@@ -116,10 +116,7 @@ class ApiAccountRepository(context: Context) : AccountRepository {
             put("password", form.password)
             put("consent", form.consent)
             if (cccd != null) {
-                put("cccd", buildJsonObject {
-                    put("dg1", cccd.dg1)
-                    put("sod", cccd.sod)
-                })
+                put("cccdVerificationToken", cccd.verificationToken)
             }
         })
         RegistrationResult(result.email ?: normalizeEmail(form.email), result.emailSent == true, result.message)
@@ -142,8 +139,7 @@ class ApiAccountRepository(context: Context) : AccountRepository {
     override suspend fun deleteAvatar(): Session = authorized { api.deleteAvatar(it).session() }
     override suspend fun verifyCccd(cccd: CccdPayload): Session = authorized {
         api.verifyCccd(it, buildJsonObject {
-            put("dg1", cccd.dg1)
-            put("sod", cccd.sod)
+            put("cccdVerificationToken", cccd.verificationToken)
         }).session()
     }
     internal suspend fun uploadFcm(token: String) { authorized { api.putFcm(it, body("token" to token)) } }
