@@ -25,7 +25,6 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -267,17 +266,46 @@ class CitizenIdNfcActivity : ComponentActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(24))
+            setPadding(dp(16), dp(10), dp(16), dp(12))
             setBackgroundColor(Color.rgb(248, 250, 252))
         }
-        root.addView(button("Đóng", primary = false, ::closeFlow).apply {
-            layoutParams = LinearLayout.LayoutParams(-2, dp(44)).also { it.gravity = Gravity.END }
-        })
 
-        // 4-step progress indicator
+        val reviewing = reviewImage != null
+        val side = if (step == Step.FRONT) "mặt trước" else "mặt sau"
+        val title = when (step) {
+            Step.DONE -> "Xác thực hoàn tất"
+            Step.FACE -> "Quét khuôn mặt chính chủ"
+            Step.NFC -> "Áp thẻ để quét chip NFC"
+            Step.FRONT, Step.BACK -> if (reviewing) "Kiểm tra ảnh $side" else "Chụp $side thẻ CCCD"
+        }
+
+        // Single-row compact header (title + close button)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            label(title, 19.5f, ink, bold = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) }
+        )
+        header.addView(
+            button("Đóng", primary = false, ::closeFlow).apply {
+                textSize = 13.5f
+                minHeight = dp(36)
+                minimumHeight = dp(36)
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+            },
+            LinearLayout.LayoutParams(-2, dp(36))
+        )
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        // Compact 4-step progress indicator
         val progress = LinearLayout(this)
         val activeIdx = minOf(step.ordinal, 3)
-        listOf("1. Mặt trước", "2. Mặt sau", "3. NFC", "4. Khuôn mặt").forEachIndexed { index, textLabel ->
+        listOf("1. Trước", "2. Sau", "3. NFC", "4. Mặt").forEachIndexed { index, textLabel ->
             val done = step == Step.DONE || index < activeIdx
             val selected = step != Step.DONE && index == activeIdx
             val bg = when {
@@ -288,104 +316,137 @@ class CitizenIdNfcActivity : ComponentActivity() {
             val fg = if (selected || done) Color.WHITE else muted
             val chip = label(textLabel, 11.5f, fg, bold = selected || done).apply {
                 gravity = Gravity.CENTER
-                background = shape(bg, 10)
+                background = shape(bg, 8)
             }
-            progress.addView(chip, LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+            progress.addView(chip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
                 if (index > 0) marginStart = dp(6)
             })
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
-        val reviewing = reviewImage != null
-        val side = if (step == Step.FRONT) "mặt trước" else "mặt sau"
-        val title = when (step) {
-            Step.DONE -> "Xác thực hoàn tất"
-            Step.FACE -> "Quét khuôn mặt chính chủ"
-            Step.NFC -> "Áp thẻ để quét chip NFC"
-            Step.FRONT, Step.BACK -> if (reviewing) "Kiểm tra ảnh $side" else "Chụp $side thẻ CCCD"
-        }
-        add(root, label(title, 24f, ink, bold = true), 16)
-        status = label("", 14.5f, muted)
+        status = label("", 13.5f, muted)
         add(root, status, 8)
 
         errorBannerMessage?.let { msg ->
             val errBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = shape(redBg, 12, redBorder)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = shape(redBg, 10, redBorder)
             }
-            errBox.addView(label("Không đạt yêu cầu", 14f, redText, bold = true))
-            errBox.addView(label(msg, 13.5f, redText).apply {
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
+            errBox.addView(label("Không đạt yêu cầu", 13f, redText, bold = true))
+            errBox.addView(label(msg, 12.5f, redText).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) }
             })
-            add(root, errBox, 12)
+            add(root, errBox, 8)
         }
+
+        // Flexible middle body + pinned bottom action footer so buttons are NEVER pushed off-screen
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         when {
             adapter == null -> {
                 status.text = "Thiết bị này không có NFC. Hãy dùng điện thoại Android có NFC để xác thực CCCD."
-                add(root, button("Bắt đầu quét NFC", true) {}.apply { isEnabled = false }, 18)
+                footer.addView(button("Bắt đầu quét NFC", true) {}.apply { isEnabled = false }, LinearLayout.LayoutParams(-1, dp(48)))
             }
             sessionId == null && step != Step.DONE -> {
                 status.text = if (busy) "Đang kết nối máy chủ tạo phiên xác thực an toàn…"
                     else "Chưa kết nối được phiên xác thực CCCD."
                 if (!busy) {
-                    add(root, button("Thử kết nối lại", true, ::initEkycSession), 16)
+                    footer.addView(button("Thử kết nối lại", true, ::initEkycSession), LinearLayout.LayoutParams(-1, dp(48)))
                 }
             }
             fatalCardError -> {
                 status.text = "Thẻ CCCD này không thể tiếp tục xác thực cho tài khoản hiện tại."
-                add(root, button("Quét thẻ CCCD khác", true, ::resetEntireFlow), 18)
-                add(root, button("Đóng", false, ::closeFlow), 10)
+                footer.addView(
+                    actionRow(
+                        secondary = button("Đóng", false, ::closeFlow),
+                        primary = button("Quét thẻ khác", true, ::resetEntireFlow),
+                    ),
+                    LinearLayout.LayoutParams(-1, -2)
+                )
             }
-            step == Step.DONE -> showDone(root)
-            step == Step.NFC -> showNfc(root)
+            step == Step.DONE -> showDone(body, footer)
+            step == Step.NFC -> showNfc(body, footer)
             !hasCameraPermission() -> {
                 status.text = "Cần cấp quyền camera để chụp hai mặt thẻ và xác thực khuôn mặt."
-                add(root, button("Cho phép camera", true, ::requestCamera), 18)
+                footer.addView(button("Cho phép camera", true, ::requestCamera), LinearLayout.LayoutParams(-1, dp(48)))
             }
-            step == Step.FACE -> showFaceStep(root, generation)
-            else -> showPhotoStep(root, side, generation)
+            step == Step.FACE -> showFaceStep(body, footer, generation)
+            else -> showPhotoStep(body, footer, side, generation)
         }
 
-        setContentView(ScrollView(this).apply {
-            isFillViewport = true
+        val container = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(248, 250, 252))
-            addView(root)
+            addView(root, FrameLayout.LayoutParams(-1, -1))
             ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
                 val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
             }
             ViewCompat.requestApplyInsets(this)
-        })
+        }
+        setContentView(container)
     }
 
-    private fun showPhotoStep(root: LinearLayout, side: String, generation: Int) {
+    private fun actionRow(secondary: Button?, primary: Button?): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            if (secondary != null && primary != null) {
+                addView(secondary, LinearLayout.LayoutParams(0, dp(48), 0.42f).apply { marginEnd = dp(8) })
+                addView(primary, LinearLayout.LayoutParams(0, dp(48), 0.58f))
+            } else if (primary != null) {
+                addView(primary, LinearLayout.LayoutParams(-1, dp(48)))
+            } else if (secondary != null) {
+                addView(secondary, LinearLayout.LayoutParams(-1, dp(48)))
+            }
+        }
+    }
+
+    private fun showPhotoStep(body: LinearLayout, footer: LinearLayout, side: String, generation: Int) {
         val frame = FrameLayout(this).apply {
-            background = shape(ink, 18)
+            background = shape(ink, 16)
             clipToOutline = true
         }
         val image = reviewImage
+        var secondaryBtn: Button? = null
         if (image == null) {
             status.text = if (step == Step.FRONT) {
-                "Đặt thẳng MẶT TRƯỚC thẻ CCCD (có ảnh chân dung và 12 số) vào khung trắng. Chụp đủ sáng, tránh lóa đèn và rung tay."
+                "Đặt thẳng MẶT TRƯỚC thẻ CCCD vào khung trắng, đủ sáng và tránh lóa đèn."
             } else {
-                "Lật sang MẶT SAU thẻ CCCD (có 3 dòng ký tự ở cạnh dưới) và canh thẳng vào khung trắng."
+                "Lật sang MẶT SAU thẻ CCCD (có 3 dòng ký tự ở cạnh dưới) và canh thẳng vào khung."
             }
             val view = PreviewView(this).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
             frame.addView(view, FrameLayout.LayoutParams(-1, -1))
             frame.addView(View(this).apply {
                 background = shape(Color.TRANSPARENT, 12, Color.WHITE)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(20), dp(28), dp(20), dp(28)) })
+            }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(18), dp(22), dp(18), dp(22)) })
             action = button("Chụp $side", true, ::captureSide).apply { isEnabled = false }
+            if (step == Step.BACK) {
+                secondaryBtn = button("Mặt trước", false) {
+                    if (!busy) {
+                        frontCard = null
+                        frontFaceCropBase64 = null
+                        errorBannerMessage = null
+                        step = Step.FRONT
+                        render()
+                    }
+                }
+            }
             bindBackCamera(view, generation)
         } else {
             status.text = if (step == Step.FRONT) {
-                "Kiểm tra ảnh mặt trước rõ chữ, rõ ảnh chân dung và không bị lóa, rồi bấm Kiểm tra mặt trước."
+                "Kiểm tra ảnh mặt trước rõ chữ, rõ ảnh chân dung rồi bấm Tiếp tục."
             } else {
-                "Kiểm tra đủ 3 dòng ký tự mặt sau không bị mờ hay cắt góc, rồi bấm Kiểm tra & đối khớp thẻ."
+                "Kiểm tra đủ 3 dòng ký tự mặt sau rõ nét rồi bấm Kiểm tra & đối khớp."
             }
             frame.addView(ImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -393,36 +454,23 @@ class CitizenIdNfcActivity : ComponentActivity() {
                 setImageBitmap(image)
             }, FrameLayout.LayoutParams(-1, -1))
             action = button(
-                if (step == Step.FRONT) "Kiểm tra mặt trước" else "Kiểm tra & đối khớp thẻ",
+                if (step == Step.FRONT) "Tiếp tục" else "Kiểm tra & đối khớp",
                 true,
                 ::confirmPhoto
             ).apply { isEnabled = !busy }
-        }
-        root.addView(frame, LinearLayout.LayoutParams(-1, dp(235)).apply { topMargin = dp(14) })
-        add(root, action, 16)
-        if (image != null) {
-            add(root, button("Chụp lại", false) {
+            secondaryBtn = button("Chụp lại", false) {
                 if (!busy) {
                     errorBannerMessage = null
                     discardPhoto()
                     render()
                 }
-            }, 8)
-        } else if (step == Step.BACK) {
-            add(root, button("Chụp lại mặt trước", false) {
-                if (!busy) {
-                    frontCard = null
-                    frontFaceCropBase64 = null
-                    errorBannerMessage = null
-                    step = Step.FRONT
-                    render()
-                }
-            }, 8)
+            }
         }
-        add(
-            root,
-            label("Ảnh thẻ chỉ dùng kiểm tra chất lượng và đối khớp tạm thời, sau đó bị xóa ngay lập tức.", 12.5f, muted),
-            12
+        body.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        footer.addView(actionRow(secondary = secondaryBtn, primary = action), LinearLayout.LayoutParams(-1, -2))
+        footer.addView(
+            label("Ảnh chỉ kiểm tra tạm thời trên máy rồi xóa ngay.", 11.5f, muted).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
         )
     }
 
@@ -572,7 +620,13 @@ class CitizenIdNfcActivity : ComponentActivity() {
                         render()
                         return@launch
                     }
-                    val backRes = CardImageValidator.parseBackCard(ocrText, qrRaw, faces.size, vietnamDate())
+                    val backRes = CardImageValidator.parseBackCard(
+                        ocrText = ocrText,
+                        qrRaw = qrRaw,
+                        faceCount = faces.size,
+                        todayVietnamIso = vietnamDate(),
+                        frontHintId12 = existingFront.id12,
+                    )
                     if (backRes is ValidationResult.Rejected) {
                         if (backRes.code == "CCCD_EXPIRED") {
                             fatalCardError = true
@@ -663,40 +717,46 @@ class CitizenIdNfcActivity : ComponentActivity() {
         render()
     }
 
-    private fun showNfc(root: LinearLayout) {
+    private fun showNfc(body: LinearLayout, footer: LinearLayout) {
         val disabled = adapter?.isEnabled != true
         status.text = when {
             disabled -> "Bật NFC trong cài đặt rồi quay lại. Ứng dụng sẽ tự động chờ đọc chip."
             busy -> "Đang đọc chip NFC và xác thực mật mã với máy chủ. Giữ thẻ yên…"
-            else -> "Áp sát mặt sau thẻ CCCD vào lưng điện thoại và giữ yên 3–5 giây đến khi đọc xong cả ảnh chân dung trên chip."
+            else -> "Áp sát mặt sau thẻ CCCD vào lưng điện thoại và giữ yên 3–5 giây đến khi đọc xong."
         }
-        val card = label(if (busy) "Đang xác thực chip…" else "▤  NFC", if (busy) 20f else 32f, blue, bold = true).apply {
+        val card = label(if (busy) "Đang xác thực chip…" else "▤  NFC", if (busy) 19f else 32f, blue, bold = true).apply {
             gravity = Gravity.CENTER
             minHeight = dp(156)
-            background = shape(pale, 20, Color.rgb(191, 219, 254))
+            background = shape(pale, 18, Color.rgb(191, 219, 254))
             contentDescription = "Áp thẻ vào lưng điện thoại"
         }
-        add(root, card, 16)
-        when {
-            disabled -> add(root, button("Mở cài đặt NFC", true) {
+        body.gravity = Gravity.CENTER_VERTICAL
+        body.addView(card, LinearLayout.LayoutParams(-1, dp(190)))
+
+        val primaryBtn = when {
+            disabled -> button("Mở cài đặt NFC", true) {
                 runCatching { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
                     .onFailure { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-            }, 16)
-            errorBannerMessage != null && !busy -> add(root, button("Thử quét NFC lại", true) {
+            }
+            errorBannerMessage != null && !busy -> button("Quét NFC lại", true) {
                 errorBannerMessage = null
                 render()
                 beginScan()
-            }, 16)
+            }
+            else -> null
         }
-        if (!busy) {
-            add(root, button("Chụp lại mặt sau", false) {
+        val secondaryBtn = if (!busy) {
+            button("Chụp lại mặt sau", false) {
                 stopReader()
                 bacKey = null
                 backCard = null
                 errorBannerMessage = null
                 step = Step.BACK
                 render()
-            }, 10)
+            }
+        } else null
+        if (primaryBtn != null || secondaryBtn != null) {
+            footer.addView(actionRow(secondary = secondaryBtn, primary = primaryBtn), LinearLayout.LayoutParams(-1, -2))
         }
     }
 
@@ -898,19 +958,19 @@ class CitizenIdNfcActivity : ComponentActivity() {
         scanning = false
     }
 
-    private fun showFaceStep(root: LinearLayout, generation: Int) {
-        status.text = "Đưa khuôn mặt vào giữa khung bầu dục để xác nhận đúng chủ thẻ CCCD (tối đa 3 lần thử)."
+    private fun showFaceStep(body: LinearLayout, footer: LinearLayout, generation: Int) {
+        status.text = "Đưa khuôn mặt vào khung bầu dục để đối khớp với chip CCCD (tối đa 3 lần thử)."
 
-        val prompt = label(currentLivenessInstruction(), 16.5f, blue, bold = true).apply {
+        val prompt = label(currentLivenessInstruction(), 15f, blue, bold = true).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = shape(pale, 12, Color.rgb(191, 219, 254))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = shape(pale, 10, Color.rgb(191, 219, 254))
         }
         facePromptView = prompt
-        add(root, prompt, 12)
+        body.addView(prompt, LinearLayout.LayoutParams(-1, -2))
 
         val frame = FrameLayout(this).apply {
-            background = shape(ink, 20)
+            background = shape(ink, 18)
             clipToOutline = true
         }
         val previewView = PreviewView(this).apply {
@@ -924,27 +984,29 @@ class CitizenIdNfcActivity : ComponentActivity() {
                 setStroke(dp(3), Color.WHITE)
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(dp(200), dp(250)).apply { gravity = Gravity.CENTER })
-        root.addView(frame, LinearLayout.LayoutParams(-1, dp(320)).apply { topMargin = dp(12) })
+        }, FrameLayout.LayoutParams(dp(185), dp(235)).apply { gravity = Gravity.CENTER })
+        body.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
 
         if (errorBannerMessage != null && !busy) {
-            add(root, button("Quét khuôn mặt lại", true) {
-                errorBannerMessage = null
-                livenessPhase = LivenessPhase.CHALLENGE_1
-                livenessHoldFrames = 0
-                blinkSawOpen = false
-                blinkSawClosed = false
-                challengeFrameBase64 = null
-                render()
-            }, 14)
+            footer.addView(
+                button("Quét khuôn mặt lại", true) {
+                    errorBannerMessage = null
+                    livenessPhase = LivenessPhase.CHALLENGE_1
+                    livenessHoldFrames = 0
+                    blinkSawOpen = false
+                    blinkSawClosed = false
+                    challengeFrameBase64 = null
+                    render()
+                },
+                LinearLayout.LayoutParams(-1, dp(48))
+            )
         } else if (!busy) {
             bindFrontFaceCamera(previewView, generation)
         }
 
-        add(
-            root,
-            label("Khuôn mặt chỉ được so khớp 1:1 trực tiếp với ảnh trong chip CCCD rồi xóa ngay, không lưu ảnh.", 12.5f, muted),
-            12
+        footer.addView(
+            label("Khuôn mặt chỉ đối khớp 1:1 với chip CCCD rồi xóa ngay, không lưu ảnh.", 11.5f, muted).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
         )
     }
 
@@ -1227,7 +1289,7 @@ class CitizenIdNfcActivity : ComponentActivity() {
         }
     }
 
-    private fun showDone(root: LinearLayout) {
+    private fun showDone(body: LinearLayout, footer: LinearLayout) {
         val token = verifiedToken ?: return
         val dobIso = verifiedBirthDateIso ?: return
         val displayDob = runCatching { displayCalendarDate(dobIso) }.getOrDefault(dobIso)
@@ -1253,18 +1315,22 @@ class CitizenIdNfcActivity : ComponentActivity() {
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
             }
         )
-        add(root, box, 16)
+        body.gravity = Gravity.CENTER_VERTICAL
+        body.addView(box, LinearLayout.LayoutParams(-1, -2))
 
-        add(root, button("Hoàn tất", true) {
-            setResult(
-                RESULT_OK,
-                Intent()
-                    .putExtra(EXTRA_VERIFICATION_TOKEN, token)
-                    .putExtra(EXTRA_BIRTH_DATE_ISO, dobIso)
-                    .putExtra(EXTRA_BIRTH_DATE, dobIso)
-            )
-            finish()
-        }, 20)
+        footer.addView(
+            button("Hoàn tất", true) {
+                setResult(
+                    RESULT_OK,
+                    Intent()
+                        .putExtra(EXTRA_VERIFICATION_TOKEN, token)
+                        .putExtra(EXTRA_BIRTH_DATE_ISO, dobIso)
+                        .putExtra(EXTRA_BIRTH_DATE, dobIso)
+                )
+                finish()
+            },
+            LinearLayout.LayoutParams(-1, dp(48))
+        )
     }
 
     private fun closeLiveFaceDetector() {

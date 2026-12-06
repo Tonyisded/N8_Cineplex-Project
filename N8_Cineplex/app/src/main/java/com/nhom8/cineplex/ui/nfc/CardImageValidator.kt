@@ -416,14 +416,23 @@ object CardImageValidator {
         return words.size >= 2 && words.all { it.all { ch -> ch in 'A'..'Z' } }
     }
 
-    private fun fixNumericOcr(s: String): String =
-        s.replace('O', '0').replace('Q', '0').replace('I', '1').replace('L', '1')
+    private fun fixNumericOcr(s: String): String = s
+        .replace('O', '0')
+        .replace('Q', '0')
+        .replace('D', '0')
+        .replace('I', '1')
+        .replace('L', '1')
+        .replace('Z', '2')
+        .replace('S', '5')
+        .replace('G', '6')
+        .replace('B', '8')
 
     fun parseBackCard(
         ocrText: String,
         qrRaw: String?,
         faceCount: Int,
         todayVietnamIso: String = vietnamDate(),
+        frontHintId12: String? = null,
     ): ValidationResult<BackCardData> {
         val normalizedAll = stripDiacriticsUpper(ocrText)
         val compactLines = ocrText.uppercase(Locale.ROOT).lineSequence()
@@ -431,8 +440,9 @@ object CardImageValidator {
             .filter { it.isNotEmpty() }
             .toList()
 
-        val l1Idx = compactLines.indexOfFirst { Regex("^I[D<]VNM[0-9OQIL]{9}[0-9OQIL]").containsMatchIn(it) }
-        val l2Idx = compactLines.indexOfFirst { Regex("^[0-9OQIL]{6}[0-9OQIL][MF<][0-9OQIL]{6}[0-9OQIL]VNM").containsMatchIn(it) }
+        val num = "0-9OQDILZSGB"
+        val l1Idx = compactLines.indexOfFirst { Regex("^I[D<]VNM[$num]{9}[$num]").containsMatchIn(it) }
+        val l2Idx = compactLines.indexOfFirst { Regex("^[$num]{6}[$num][MF<][$num]{6}[$num]VNM").containsMatchIn(it) }
 
         if (l1Idx < 0 || l2Idx < 0) {
             val looksFront = faceCount > 0 || normalizedAll.contains("HO VA TEN") || normalizedAll.contains("CAN CUOC CONG DAN")
@@ -451,35 +461,40 @@ object CardImageValidator {
 
         val rawLine1 = compactLines[l1Idx]
         val rawLine2 = compactLines[l2Idx]
-        if (rawLine1.length < 28 || rawLine2.length < 28) {
+        if (rawLine1.length < 15 || rawLine2.length < 19) {
             return ValidationResult.Rejected(
                 "BACK_MRZ_INCOMPLETE",
                 "Ba dòng ký tự MRZ mặt sau bị cắt hoặc thiếu ký tự. Hãy chụp lại đầy đủ mặt sau thẻ."
             )
         }
-        val line1Padded = rawLine1.padEnd(30, '<').take(30)
-        val line2Padded = rawLine2.padEnd(30, '<').take(30)
 
-        val docCode = line1Padded.substring(0, 2)
-        val issuer = line1Padded.substring(2, 5)
-        val doc9 = fixNumericOcr(line1Padded.substring(5, 14))
-        val docCheck = fixNumericOcr(line1Padded.substring(14, 15))
-        val opt1Raw = line1Padded.substring(15, 30)
-        val opt1IdCandidate = fixNumericOcr(opt1Raw.take(12))
-        val opt1Normalized = if (Regex("^\\d{12}$").matches(opt1IdCandidate)) {
-            opt1IdCandidate + opt1Raw.substring(12).replace(Regex("[^<]"), "<")
-        } else {
-            opt1Raw
-        }
+        val docCode = rawLine1.substring(0, 2)
+        val issuer = rawLine1.substring(2, 5)
+        val doc9 = fixNumericOcr(rawLine1.substring(5, 14))
+        val docCheck = fixNumericOcr(rawLine1.substring(14, 15))
 
-        val dob6 = fixNumericOcr(line2Padded.substring(0, 6))
-        val dobCheck = fixNumericOcr(line2Padded.substring(6, 7))
-        val sexChar = line2Padded[7]
-        val expiry6 = fixNumericOcr(line2Padded.substring(8, 14))
-        val expiryCheck = fixNumericOcr(line2Padded.substring(14, 15))
-        val nationality = line2Padded.substring(15, 18)
-        val opt2 = line2Padded.substring(18, 29)
-        val compositeCheck = fixNumericOcr(line2Padded.substring(29, 30))
+        val dob6 = fixNumericOcr(rawLine2.substring(0, 6))
+        val dobCheck = fixNumericOcr(rawLine2.substring(6, 7))
+        val sexChar = rawLine2[7]
+        val expiry6 = fixNumericOcr(rawLine2.substring(8, 14))
+        val expiryCheck = fixNumericOcr(rawLine2.substring(14, 15))
+        val nationality = rawLine2.substring(15, 18)
+
+        // ML Kit often miscounts the 11 consecutive '<' fillers on line 2 (producing 26..32 chars)
+        // or reads a '<' as 'K'/'C'. Extract the composite check digit from the end of line 2
+        // instead of slicing rigidly at index 29.
+        val line2Tail = rawLine2.substring(18)
+        val line2TailTrimmed = line2Tail.trimEnd('<')
+        val compositeCheck = line2TailTrimmed.lastOrNull()
+            ?.let { fixNumericOcr(it.toString()) }
+            ?.takeIf { Regex("^\\d$").matches(it) }
+            ?: line2Tail.reversed().firstNotNullOfOrNull { ch ->
+                fixNumericOcr(ch.toString()).takeIf { Regex("^\\d$").matches(it) }
+            }
+            ?: return ValidationResult.Rejected(
+                "BACK_MRZ_INCOMPLETE",
+                "Không đọc được chữ số kiểm tra ở cuối dòng MRZ thứ 2. Hãy chụp lại mặt sau rõ hơn."
+            )
 
         if ((docCode != "ID" && docCode != "I<") || issuer != "VNM" || nationality != "VNM") {
             return ValidationResult.Rejected(
@@ -502,23 +517,59 @@ object CardImageValidator {
                 "Mã kiểm tra MRZ mặt sau không khớp (ảnh có thể bị mờ hoặc lóa). Vui lòng chụp lại mặt sau."
             )
         }
-        val compositeInput = doc9 + docCheck + opt1Normalized + dob6 + dobCheck + expiry6 + expiryCheck + opt2
-        if (icaoCheckDigit(compositeInput)?.toString() != compositeCheck) {
-            return ValidationResult.Rejected(
-                "BACK_MRZ_CHECKSUM",
-                "Mã kiểm tra tổng hợp 3 dòng MRZ mặt sau không khớp. Vui lòng chụp lại rõ cả 3 dòng ký tự."
-            )
-        }
 
         val parsedQr = parseVietnamCccdQr(qrRaw)
-        val id12 = when {
-            Regex("^\\d{12}$").matches(opt1IdCandidate) && opt1IdCandidate.endsWith(doc9) -> opt1IdCandidate
-            parsedQr != null && parsedQr.id12.endsWith(doc9) -> parsedQr.id12
-            else -> return ValidationResult.Rejected(
-                "BACK_ID12_MISSING",
-                "Không đọc đủ 12 chữ số định danh ở dòng MRZ đầu tiên. Hãy chụp lại mặt sau rõ nét hơn."
-            )
+        val rawOpt1 = rawLine1.substring(15).trimStart('<')
+        val ocrOpt1Prefix12 = fixNumericOcr(rawOpt1.take(12))
+
+        // Build candidate 12-digit IDs that end with the already checksum-verified doc9.
+        // Every candidate MUST still satisfy the exact ICAO 9303 composite check digit.
+        val candidateIds = linkedSetOf<String>()
+        if (Regex("^\\d{12}$").matches(ocrOpt1Prefix12) && ocrOpt1Prefix12.endsWith(doc9)) {
+            candidateIds += ocrOpt1Prefix12
         }
+        if (ocrOpt1Prefix12.length >= 3 && Regex("^\\d{3}$").matches(ocrOpt1Prefix12.take(3))) {
+            candidateIds += (ocrOpt1Prefix12.take(3) + doc9)
+        }
+        if (parsedQr != null && parsedQr.id12.endsWith(doc9)) {
+            candidateIds += parsedQr.id12
+        }
+        if (!frontHintId12.isNullOrBlank() && Regex("^\\d{12}$").matches(frontHintId12) && frontHintId12.endsWith(doc9)) {
+            candidateIds += frontHintId12
+        }
+
+        val opt2Candidates = buildList {
+            add("<<<<<<<<<<<")
+            if (rawLine2.length == 30) {
+                val literalOpt2 = rawLine2.substring(18, 29)
+                if (literalOpt2 != "<<<<<<<<<<<" && literalOpt2.all { it in '0'..'9' || it in 'A'..'Z' || it == '<' }) {
+                    add(literalOpt2)
+                }
+            }
+        }
+
+        val verifiedId12 = candidateIds.firstOrNull { cand ->
+            val opt1Norm = "${cand}<<<"
+            opt2Candidates.any { opt2 ->
+                val compositeInput = doc9 + docCheck + opt1Norm + dob6 + dobCheck + expiry6 + expiryCheck + opt2
+                icaoCheckDigit(compositeInput)?.toString() == compositeCheck
+            }
+        }
+
+        if (verifiedId12 == null) {
+            return if (candidateIds.isEmpty()) {
+                ValidationResult.Rejected(
+                    "BACK_ID12_MISSING",
+                    "Không đọc đủ 12 chữ số định danh ở dòng MRZ đầu tiên. Hãy chụp lại mặt sau rõ nét hơn."
+                )
+            } else {
+                ValidationResult.Rejected(
+                    "BACK_MRZ_CHECKSUM",
+                    "Mã kiểm tra tổng hợp 3 dòng MRZ mặt sau không khớp. Vui lòng chụp lại rõ cả 3 dòng ký tự."
+                )
+            }
+        }
+        val id12 = verifiedId12
 
         val sex = when (sexChar) {
             'M' -> "M"

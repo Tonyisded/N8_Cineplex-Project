@@ -1,5 +1,15 @@
 # AGENTS.md — N8 Cineplex
 
+## Bản vá Android v1.13 (versionCode 14): sửa đọc MRZ mặt sau với ML Kit và cố định nút bấm màn CCCD (2026-12-06)
+
+<!-- CCCD_ANDROID_V113_MRZ_UI_FIX_20261206 -->
+Sau khi thử thực tế bản `v1.12` trên điện thoại thật, đã xử lý dứt điểm 2 lỗi phía Android và phát hành bản `v1.13 (versionCode 14)` lên VPS `18.143.100.43` (nâng `ANDROID_MIN_VERSION_CODE=14`, `ANDROID_LATEST_VERSION_CODE=14`; backend và container `ekyc-face` giữ nguyên):
+
+1. Sửa lỗi sai mã kiểm tra tổng hợp MRZ mặt sau trong `CardImageValidator.kt`: bộ OCR ML Kit khi đọc chuỗi 11 dấu `<` liên tiếp ở dòng 2 thường đếm thiếu hoặc thừa vài dấu `<` (hoặc đọc nhầm thành `K`/`C`), khiến cách cắt cứng vị trí ký tự thứ 29 ở bản `v1.12` lấy nhầm dấu `<` làm chữ số kiểm tra cuối dòng. Bản `v1.13` lấy trực tiếp chữ số cuối sau `VNM` làm `compositeCheck`, chuẩn hóa vùng đệm dòng 2 về đúng 11 dấu `<`, mở rộng chuẩn hóa ký tự dễ nhầm số (`O/Q/D`, `I/L`, `Z`, `S`, `G`, `B`) và cho phép khôi phục số 12 chữ số ở dòng 1 khi khớp đủ 4 chữ số kiểm lỗi ICAO 9303. Phía backend `cccd.ts` vẫn giữ kiểm tra nguyên vẹn 4/4 chữ số trên dữ liệu nhị phân `EF.DG1` của chip NFC.
+2. Chỉnh lại bố cục màn hình `CitizenIdNfcActivity.kt`: gộp tiêu đề và nút Đóng thành một hàng ngang, thu gọn thanh 4 bước, cho khung camera/ảnh co giãn theo phần trống ở giữa và ghim cụm 2 nút nằm ngang cố định ở đáy màn hình để không bị che nút trên điện thoại màn hình nhỏ hoặc khi hiện hộp báo lỗi đỏ.
+
+Kiểm chứng và phát hành: Android đạt `106/106` unit test (bổ sung bộ test mô phỏng lỗi ML Kit đếm lệch dấu `<` trong `CardImageValidatorTest.kt`), `assembleDebug`, `assembleDebugAndroidTest` và `lintDebug`; mã SHA-256 của APK `v1.13` là `f8d2b5074c4198539c4d337a484b7f62d0fa6152fa62a33eb614167a56ab3bbf`. Trên VPS đã sao lưu `auth.before-v1.13-20261206.env`, cài `N8-Cineplex-v14-f8d2b5074c419853.apk`, reload Nginx và xác nhận `/api/v1/app/version` trả `14/14`, bản `v13` nhận `426`, bản `v14` nhận `200`, tải công khai `/api/v1/app/android/download` khớp đúng SHA-256. Cũng đã đặt lại trạng thái xác thực CCCD của 1 tài khoản thử nghiệm trên DB VPS về `NULL` theo yêu cầu người dùng để thử lại từ đầu trên bản `v1.13`.
+
 ## Nâng cấp xác thực CCCD 4 bước, quét khuôn mặt sống (Liveness) và phát hành v1.12 (2026-12-06)
 
 <!-- CCCD_EKYC_LIVENESS_V112_20261206 -->

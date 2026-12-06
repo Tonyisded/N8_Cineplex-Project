@@ -191,4 +191,45 @@ class CardImageValidatorTest {
         )
         assertEquals("CHIP_CARD_MISMATCH", (wrongChip as ValidationResult.Rejected).code)
     }
+
+    @Test
+    fun backCardHandlesMlKitAngleBracketMiscountsAndOcrNoiseWithoutBreakingCompositeValidation() {
+        val canonical = buildValidMrz()
+        val lines = canonical.lines()
+        val line1 = lines[0]
+        val line2 = lines[1]
+        val line3 = lines[2]
+        val compositeDigit = line2.last()
+        val line2Prefix = line2.substring(0, 18) // up to VNM
+
+        // 1. ML Kit drops 1..5 '<' characters on line 2 (lengths 29..25)
+        for (fillerCount in listOf(10, 9, 8, 6)) {
+            val shortLine2 = line2Prefix + "<".repeat(fillerCount) + compositeDigit
+            val res = CardImageValidator.parseBackCard("$line1\n$shortLine2\n$line3", null, 0, today)
+            assertTrue("Expected Ok for fillerCount=$fillerCount", res is ValidationResult.Ok)
+            assertEquals("079208012345", (res as ValidationResult.Ok).value.id12)
+        }
+
+        // 2. ML Kit adds 1..2 extra '<' characters on line 2 (lengths 31..32)
+        val longLine2 = line2Prefix + "<".repeat(13) + compositeDigit
+        val longRes = CardImageValidator.parseBackCard("$line1\n$longLine2\n$line3", null, 0, today)
+        assertTrue(longRes is ValidationResult.Ok)
+
+        // 3. ML Kit misreads '<' inside opt2 as 'K'/'C' and adds a stray trailing '<'
+        val noisyLine2 = "${line2Prefix}<<<<K<<<C<<<${compositeDigit}<"
+        val noisyRes = CardImageValidator.parseBackCard("$line1\n$noisyLine2\n$line3", null, 0, today)
+        assertTrue(noisyRes is ValidationResult.Ok)
+
+        // 4. ML Kit misreads trailing '<<<' on line 1 as 'KK' and misreads one digit in repeated opt1 tail
+        val noisyLine1 = line1.substring(0, 15) + "079208012349KK"
+        val line1NoiseRes = CardImageValidator.parseBackCard("$noisyLine1\n$line2\n$line3", null, 0, today)
+        assertTrue(line1NoiseRes is ValidationResult.Ok)
+        assertEquals("079208012345", (line1NoiseRes as ValidationResult.Ok).value.id12)
+
+        // 5. Genuinely tampered composite check digit is STILL rejected even with short filler
+        val wrongDigit = if (compositeDigit == '0') '1' else '0'
+        val badShortLine2 = line2Prefix + "<".repeat(9) + wrongDigit
+        val badRes = CardImageValidator.parseBackCard("$line1\n$badShortLine2\n$line3", null, 0, today)
+        assertEquals("BACK_MRZ_CHECKSUM", (badRes as ValidationResult.Rejected).code)
+    }
 }
