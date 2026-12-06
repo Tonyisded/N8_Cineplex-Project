@@ -60,6 +60,8 @@ class CatalogPreviewUiTest {
         compose.onAllNodesWithText("Còn 480/496").assertCountEquals(3)
         screenshot("preview-schedules")
         compose.onNodeWithTag("showtime-first").performClick()
+        compose.onNodeWithText("Quét NFC thẻ Căn cước").assertExists()
+        compose.runOnUiThread { vm.onNfcAgeRead("900101") }
         compose.waitUntil(5_000) { vm.screen == Screen.SEAT_SUMMARY || vm.notice != null }
         Assert.assertEquals(Screen.SEAT_SUMMARY, vm.screen)
         compose.onNodeWithText("Thông tin suất chiếu").assertIsDisplayed()

@@ -68,7 +68,7 @@ class CineplexUiTest {
         compose.waitUntil(5_000) { vm.screen == Screen.SHOWTIMES && !vm.detailLoading }
         compose.onNodeWithTag("schedule-slot-${vm.scheduleSlots.single().id}").performScrollTo().performClick()
         compose.onNodeWithTag("continue-showtime").performClick()
-        com.nhom8.cineplex.data.DetailSchedule.ageLimit(vm.movie!!)?.let { age -> compose.onNodeWithText("Tôi từ đủ $age tuổi — Tiếp tục").performScrollTo().performClick() }
+        com.nhom8.cineplex.data.DetailSchedule.ageLimit(vm.movie!!)?.let { age -> compose.runOnUiThread { vm.onNfcAgeRead(if (age >= 18) "080101" else "100101") } }
         compose.waitUntil(5_000) { vm.screen == Screen.SEAT_SUMMARY }
         compose.onNodeWithText("Thông tin suất chiếu").assertIsDisplayed()
         back(); back(); back()

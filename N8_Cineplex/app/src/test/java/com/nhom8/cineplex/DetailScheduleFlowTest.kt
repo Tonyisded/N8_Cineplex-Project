@@ -49,8 +49,8 @@ class DetailScheduleFlowTest {
         vm.chooseShowtime("sold-$today"); assertNull(vm.selectedShowtime)
         vm.chooseShowtime("missing-$today"); assertNull(vm.selectedShowtime)
         vm.chooseShowtime("available-$today"); vm.continueSchedule(); assertTrue(vm.ageSheet)
-        vm.showUnderAge(); vm.confirmAge(); advanceUntilIdle(); assertEquals(0, api.calls); assertEquals(Screen.SHOWTIMES, vm.screen)
-        vm.closeAgeSheet(); vm.continueSchedule(); vm.confirmAge(); advanceUntilIdle()
+        vm.onNfcAgeRead("120101"); advanceUntilIdle(); assertEquals(0, api.calls); assertEquals(Screen.SHOWTIMES, vm.screen)
+        vm.closeAgeSheet(); vm.continueSchedule(); vm.onNfcAgeRead("100101"); advanceUntilIdle()
         assertEquals(Screen.SEAT_SUMMARY, vm.screen); assertEquals(1, api.calls); assertEquals("Cinema 1", vm.selectedShowtime?.auditorium?.name)
         vm.back(); assertEquals("available-$today", vm.selectedShowtime?.id)
         val next = nextCalendarDate(today); api.emptyDays += next; vm.selectCatalogDate(next); advanceUntilIdle()
@@ -60,9 +60,22 @@ class DetailScheduleFlowTest {
     @Test fun allAgeLabelsUseMovieDataAndOnlyThresholdLabelsOpenTheSheet() = runTest(dispatcher) {
         for (age in listOf("P", "K", "T13", "T16", "T18")) {
             val api = Catalog(age); val vm = ready(api); vm.chooseShowtime("available-$today"); vm.continueSchedule(); advanceUntilIdle()
-            if (age.startsWith("T")) { assertTrue(vm.ageSheet); assertEquals(age.drop(1).toInt(), DetailSchedule.ageLimit(api.film)); vm.confirmAge(); advanceUntilIdle() } else assertFalse(vm.ageSheet)
+            if (age.startsWith("T")) { assertTrue(vm.ageSheet); assertEquals(age.drop(1).toInt(), DetailSchedule.ageLimit(api.film)); vm.onNfcAgeRead(if (age == "T18") "080101" else "100101"); advanceUntilIdle() } else assertFalse(vm.ageSheet)
             assertEquals(Screen.SEAT_SUMMARY, vm.screen)
         }
+    }
+    @Test fun nfcReadErrorAndUnderageCannotCallShowtimeValidation() = runTest(dispatcher) {
+        val api = Catalog(); val vm = ready(api)
+        vm.chooseShowtime("available-$today"); vm.continueSchedule()
+        vm.onNfcAgeRead(null)
+        assertTrue(vm.ageScanError.isNotBlank()); assertEquals(0, api.calls)
+        vm.onNfcAgeRead("991332")
+        assertTrue(vm.ageScanError.isNotBlank()); assertEquals(0, api.calls)
+        vm.onNfcAgeRead("160101")
+        assertTrue(vm.underAgeSheet); assertEquals(0, api.calls)
+        vm.onNfcAgeRead("100101")
+        assertEquals(0, api.calls)
+        assertEquals(Screen.SHOWTIMES, vm.screen)
     }
     @Test fun freshCanceledSoldMissingBegunOrRemovedShowtimesNeverReachSummary() = runTest(dispatcher) {
         for (scenario in listOf("canceled", "sold", "missing", "begun", "removed")) {
@@ -70,15 +83,15 @@ class DetailScheduleFlowTest {
             api.fresh = when (scenario) { "canceled" -> slot.copy(status = "CANCELED"); "sold" -> slot.copy(availableSeats = 0); "missing" -> slot.copy(availableSeats = 0, totalSeats = 0); else -> slot }
             if (scenario == "begun") api.serverTime = slot.startAt
             api.failure = scenario == "removed"
-            vm.chooseShowtime(slot.id); vm.continueSchedule(); vm.confirmAge(); advanceUntilIdle()
+            vm.chooseShowtime(slot.id); vm.continueSchedule(); vm.onNfcAgeRead("100101"); advanceUntilIdle()
             assertEquals(scenario, Screen.SHOWTIMES, vm.screen); assertNull(vm.selectedShowtime); assertNotNull(vm.notice); assertFalse(vm.scheduleChecking)
         }
     }
     @Test fun lateValidationCannotAdvanceAfterDateChangeLogoutOrClosingSheetAndDoubleTapReadsOnce() = runTest(dispatcher) {
         for (action in listOf("date", "logout", "close")) {
             val api = Catalog().apply { gate = CompletableDeferred() }; val vm = ready(api)
-            vm.chooseShowtime("available-$today"); vm.continueSchedule(); vm.confirmAge(); runCurrent()
-            vm.confirmAge(); runCurrent(); assertEquals(1, api.calls); assertTrue(vm.scheduleChecking)
+            vm.chooseShowtime("available-$today"); vm.continueSchedule(); vm.onNfcAgeRead("100101"); runCurrent()
+            vm.onNfcAgeRead("100101"); runCurrent(); assertEquals(1, api.calls); assertTrue(vm.scheduleChecking)
             when (action) { "date" -> vm.selectCatalogDate(nextCalendarDate(today)); "logout" -> vm.logout(); else -> vm.closeAgeSheet() }
             api.gate!!.complete(Unit); advanceUntilIdle(); assertNotEquals(Screen.SEAT_SUMMARY, vm.screen); assertFalse(vm.scheduleChecking)
             if (action == "logout") { assertEquals(Screen.LOGIN, vm.screen); assertNull(vm.session) }

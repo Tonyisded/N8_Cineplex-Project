@@ -31,7 +31,7 @@ class Week6CatalogServerUiTest {
         compose.waitUntil(30_000) { !vm.detailLoading && vm.scheduleSlots.any { it.id == expected.id } }
         compose.onNodeWithTag("schedule-slot-${expected.id}").performScrollTo().performClick()
         compose.onNodeWithTag("continue-showtime").performClick()
-        DetailSchedule.ageLimit(film)?.let { age -> compose.onNodeWithText("Tôi từ đủ $age tuổi — Tiếp tục").performScrollTo().performClick() }
+        DetailSchedule.ageLimit(film)?.let { age -> compose.runOnUiThread { vm.onNfcAgeRead(if (age >= 18) "080101" else "100101") } }
         compose.waitUntil(30_000) { vm.screen == Screen.SEAT_SUMMARY || vm.notice != null }
         assertEquals("The live GET /showtimes/:id must allow the selected future slot", Screen.SEAT_SUMMARY, vm.screen)
         val detail = api.showtime(expected.id).item

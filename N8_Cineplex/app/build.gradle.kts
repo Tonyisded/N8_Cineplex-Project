@@ -14,8 +14,8 @@ android {
         applicationId = "com.nhom8.cineplex"
         minSdk = 24
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "1.10"
 
         buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${providers.gradleProperty("firebaseApplicationId").getOrElse("")}\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty("firebaseApiKey").getOrElse("")}\"")
@@ -43,9 +43,20 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        resources.merges += "META-INF/LICENSE.md"
+    }
 }
 
 dependencies {
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("org.jmrtd:jmrtd:0.8.9")
+    implementation("net.sf.scuba:scuba-smartcards:0.0.21")
+    implementation("net.sf.scuba:scuba-sc-android:0.0.27")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation("io.socket:socket.io-client:2.1.2") { exclude(group = "org.json", module = "json") }
