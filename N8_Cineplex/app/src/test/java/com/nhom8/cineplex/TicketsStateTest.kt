@@ -71,6 +71,35 @@ class TicketsStateTest {
         state.resolveIssue(issue, true, "reference-1234"); advanceUntilIdle()
         assertEquals(listOf("MARK_BANK_REFUNDED"), calls)
     }
+    @Test fun resumeRequiresWaitingFundsAndReusesApprovalAfterNetworkFailure() = runTest {
+        val calls = mutableListOf<String>()
+        val issue = PaymentIssue("refund", "NEEDS_ADMIN", "NEEDS_REVIEW", "50001", "REFUND", resumable = true)
+        val state = TicketsState(object : Backend() {
+            override suspend fun issues() = listOf(issue)
+            override suspend fun resumeIssue(id: String, requestId: String, note: String) {
+                assertEquals("refund", id)
+                calls += requestId
+                if (calls.size == 1) throw ApiFailure("NETWORK_ERROR", "timeout")
+            }
+        })
+        state.loadIssues()
+        advanceUntilIdle()
+        state.resumeIssue(issue.copy(resumable = false), "approval", "Đã bổ sung quỹ")
+        state.resumeIssue(issue, "approval", "")
+        advanceUntilIdle()
+        assertTrue(calls.isEmpty())
+        state.resumeIssue(issue, "approval", "Đã bổ sung quỹ")
+        state.resumeIssue(issue, "duplicate", "Đã bổ sung quỹ")
+        advanceUntilIdle()
+        assertEquals(listOf("approval"), calls)
+        assertEquals(listOf(issue), state.issues)
+        assertTrue(state.error.isNotEmpty())
+        state.resumeIssue(issue, "approval", "Đã bổ sung quỹ")
+        advanceUntilIdle()
+        assertEquals(listOf("approval", "approval"), calls)
+        assertTrue(state.issues.isEmpty())
+        assertTrue(state.issueNotice.isNotEmpty())
+    }
     @Test fun checkoutLinkMustBeAnHttpsPayosLink() {
         for (url in listOf("http://pay.payos.vn/web/a", "https://pay.payos.vn.attacker.invalid/web/a", "https://user:password@pay.payos.vn/web/a")) {
             assertThrows(IllegalStateException::class.java) { validatePayment(payment().copy(checkoutUrl = url), "order") }

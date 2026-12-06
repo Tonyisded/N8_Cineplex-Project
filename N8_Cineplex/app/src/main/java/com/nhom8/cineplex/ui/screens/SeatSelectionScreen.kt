@@ -262,8 +262,8 @@ private fun SeatDialogs(vm: CineplexViewModel,state: SeatSelectionViewModel) {
         dismissButton={TextButton({state.dismissExpired(); if(vm.screen==com.nhom8.cineplex.model.Screen.SEAT_HANDOFF) vm.back(); vm.back()}) {Text("Về lịch chiếu")} })
 }
 @Composable
-fun SeatHandoffScreen(vm: CineplexViewModel,state: SeatSelectionViewModel,movie: Movie,commerce: CommerceState = remember { CommerceState() }) {
+fun SeatHandoffScreen(vm: CineplexViewModel,state: SeatSelectionViewModel,movie: Movie,commerce: CommerceState = remember { CommerceState() }, onSupport: ((String?) -> Unit)? = null) {
     val slot=vm.selectedShowtime ?: return
-    CommercePreviewScreen(vm,state,movie,slot,commerce)
+    CommercePreviewScreen(vm,state,movie,slot,commerce,onSupport)
     if (commerce.page !in listOf(CommercePage.PROCESSING, CommercePage.UNKNOWN, CommercePage.SUCCESS, CommercePage.TICKET)) SeatDialogs(vm,state)
 }

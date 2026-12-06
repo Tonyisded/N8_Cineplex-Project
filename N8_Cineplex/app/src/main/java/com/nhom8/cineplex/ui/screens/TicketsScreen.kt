@@ -67,7 +67,7 @@ fun NativeTicketQr(payload: String, label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PaymentScreen(vm: CineplexViewModel, state: TicketsState, secondsLeft: Int? = null) {
+fun PaymentScreen(vm: CineplexViewModel, state: TicketsState, secondsLeft: Int? = null, onSupport: ((String?) -> Unit)? = null) {
     val payment = state.payment
     TransactionAutoRefresh(state)
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -107,6 +107,7 @@ fun PaymentScreen(vm: CineplexViewModel, state: TicketsState, secondsLeft: Int? 
             if (state.paymentError.isNotBlank()) Text(state.paymentError, color = C.Error)
             Text("Mã đơn: ${state.paymentOrderId.orEmpty()}", style = MaterialTheme.typography.bodySmall)
             if (payment?.status != "PAID") Button(state::checkPayment, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !state.paymentBusy) { Text("Kiểm tra thanh toán") }
+            if (onSupport != null) TextButton({ onSupport(state.paymentOrderId) }) { Text("Hỗ trợ đơn này") }
             Text("Chỉ hiển thị thành công sau khi máy chủ xác nhận. Quay lại app không đồng nghĩa đã thanh toán.", color = C.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -114,9 +115,9 @@ fun PaymentScreen(vm: CineplexViewModel, state: TicketsState, secondsLeft: Int? 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TicketsScreen(vm: CineplexViewModel, state: TicketsState?) {
+fun TicketsScreen(vm: CineplexViewModel, state: TicketsState?, onSupport: ((String?) -> Unit)? = null) {
     if (state == null) { Column(Modifier.padding(24.dp)) { Text("Vé thật cần kết nối tài khoản máy chủ."); TextButton(vm::back) { Text("Quay lại") } }; return }
-    if (state.paymentOrderId != null) { PaymentScreen(vm, state); return }
+    if (state.paymentOrderId != null) { PaymentScreen(vm, state, onSupport = onSupport); return }
     var listNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); listNow = System.currentTimeMillis() } }
     val pendingOrders = state.orders.filter { it.awaitingPaymentAt(listNow) }
@@ -134,6 +135,9 @@ fun TicketsScreen(vm: CineplexViewModel, state: TicketsState?) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.error.isNotBlank()) Text(state.error, color = C.Error)
             if (state.refreshError.isNotBlank()) Text(state.refreshError, color=C.Muted, style=MaterialTheme.typography.bodySmall)
+            if (onSupport != null) OutlinedButton({ onSupport(selected?.orderId) }, Modifier.fillMaxWidth()) {
+                Text(if (selected == null) "Hộp hỗ trợ" else "Hỗ trợ vé này")
+            }
             if (selected == null) {
                 Surface(shape=RoundedCornerShape(24.dp),color=C.Primary) {
                     Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(C.Primary,Color(0xFF4F182C)))).padding(22.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {

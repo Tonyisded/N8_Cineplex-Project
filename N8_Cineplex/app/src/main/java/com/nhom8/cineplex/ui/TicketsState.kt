@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 
 class TicketsState(private val repo: TicketsBackend): ViewModel() {
     var issues by mutableStateOf<List<PaymentIssue>>(emptyList()); private set
+    var issueNotice by mutableStateOf(""); private set
     var tickets by mutableStateOf<List<ServerTicket>>(emptyList()); private set
     var orders by mutableStateOf<List<CustomerOrder>>(emptyList()); private set
     var selected by mutableStateOf<ServerTicket?>(null); private set
@@ -82,11 +83,33 @@ class TicketsState(private val repo: TicketsBackend): ViewModel() {
             } finally { if (version == generation) busy = false }
         }
     }
+    fun resumeIssue(issue: PaymentIssue, requestId: String, note: String) {
+        if (busy || !issue.resumable || note.trim().length !in 8..1000) return
+        val version = generation
+        busy = true
+        error = ""
+        issueNotice = ""
+        action = viewModelScope.launch {
+            try {
+                repo.resumeIssue(issue.id, requestId, note.trim())
+                if (version == generation) {
+                    issueNotice = "Đã tiếp nhận lệnh chi tiếp. Hãy theo dõi kết quả đối soát."
+                    issues = issues.filterNot { it.id == issue.id }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (version == generation) error = e.message ?: "Chưa xác nhận lệnh. Kiểm tra rồi thử lại cùng yêu cầu."
+            } finally {
+                if (version == generation) busy = false
+            }
+        }
+    }
     fun showHistory(value: Boolean) { history = value }
     fun clear() {
         generation++; action?.cancel(); paymentAction?.cancel(); tickets = emptyList(); orders = emptyList(); issues = emptyList()
         selected = null; qr = null; payment = null; paymentOrderId = null; busy = false; paymentBusy = false
-        error = ""; paymentError = ""; refreshError="";refreshFailures=0;refreshing=false; expectedExpiry = null; expectedAmount = null; history = false
+        error = ""; issueNotice = ""; paymentError = ""; refreshError="";refreshFailures=0;refreshing=false; expectedExpiry = null; expectedAmount = null; history = false
     }
     fun load() {
         if (busy) return

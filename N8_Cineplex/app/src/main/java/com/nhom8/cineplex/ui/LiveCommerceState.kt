@@ -60,6 +60,19 @@ class LiveCommerceState(private val repo: CommerceBackend, val transactions: Tic
             } finally { if (version == generation) busy = false }
         }
     }
+    suspend fun refreshCombos() {
+        if (orderId.isEmpty() || busy || unknown || confirmed || step != LiveCommerceStep.COMBOS) return
+        val version = generation
+        try {
+            val rows = repo.combos()
+            if (version == generation && !busy && !confirmed && step == LiveCommerceStep.COMBOS)
+                items = rows
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the last catalog. Checkout still verifies prices and availability on the server.
+        }
+    }
     private fun changed() { quote = null; confirmed = false; message = "" }
     fun select(id: String?) {
         if (busy || unknown) return
