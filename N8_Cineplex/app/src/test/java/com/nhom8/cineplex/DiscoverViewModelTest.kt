@@ -263,4 +263,54 @@ class DiscoverViewModelTest {
         assertEquals("88", formatRatingCount(88))
         assertEquals("1,4K", formatRatingCount(1444))
     }
+
+    @Test fun switchingToDiscoverOrHomeFromVoucherTicketsAndProfileAlwaysWorks() = runTest(dispatcher) {
+        val catalog = DiscoverFakeCatalog(sampleDiscover())
+        val vm = CineplexViewModel(MockAccountAdapter(MockAccountRepository()), catalog, { "2026-12-06" }, { 0L })
+        vm.update(AuthForm(email = "user@cineplex.test", password = "123456"))
+        vm.submit()
+        advanceUntilIdle()
+
+        // Voucher -> Khám phá
+        vm.vouchers()
+        assertEquals(Screen.VOUCHERS, vm.screen)
+        vm.openDiscover()
+        advanceUntilIdle()
+        assertEquals(Screen.HOME, vm.screen)
+        assertTrue(vm.discover)
+        assertNull(vm.notice)
+        assertNotNull(vm.discoverCatalog)
+
+        // Khám phá -> Vé của tôi -> Trang chủ (must reset discover = false)
+        vm.tickets()
+        assertEquals(Screen.TICKETS, vm.screen)
+        vm.openHome()
+        assertEquals(Screen.HOME, vm.screen)
+        assertFalse(vm.discover)
+        assertNull(vm.notice)
+
+        // Vé của tôi -> Khám phá
+        vm.tickets()
+        assertEquals(Screen.TICKETS, vm.screen)
+        vm.openDiscover()
+        advanceUntilIdle()
+        assertEquals(Screen.HOME, vm.screen)
+        assertTrue(vm.discover)
+        assertNull(vm.notice)
+
+        // Khám phá -> Tài khoản -> Khám phá & Tài khoản -> Trang chủ
+        vm.account()
+        assertEquals(Screen.PROFILE, vm.screen)
+        vm.openDiscover()
+        advanceUntilIdle()
+        assertEquals(Screen.HOME, vm.screen)
+        assertTrue(vm.discover)
+        assertNull(vm.notice)
+
+        vm.account()
+        assertEquals(Screen.PROFILE, vm.screen)
+        vm.customerHome()
+        assertEquals(Screen.HOME, vm.screen)
+        assertFalse(vm.discover)
+    }
 }

@@ -199,8 +199,25 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         val selected = movie ?: return
         if (session?.role == Role.CUSTOMER && ensureMovieAccess(selected)) { screen = Screen.SHOWTIMES; refreshMovie() }
     }
-    fun openDiscover() { if (session?.role == Role.CUSTOMER) { discover = true; soon = false; selectedGenre = "Tất cả"; loadComingSoon(); loadDiscover() } }
-    fun openHome() { if (session?.role == Role.CUSTOMER) { discover = false; selectedGenre = "Tất cả" } }
+    fun openDiscover() {
+        if (session?.role == Role.CUSTOMER) {
+            notice = null
+            discover = true
+            soon = false
+            selectedGenre = "Tất cả"
+            screen = Screen.HOME
+            loadComingSoon()
+            loadDiscover()
+        }
+    }
+    fun openHome() {
+        if (session?.role == Role.CUSTOMER) {
+            notice = null
+            discover = false
+            selectedGenre = "Tất cả"
+            screen = Screen.HOME
+        }
+    }
     fun selectGenre(genre: String) { if (genre == "Tất cả" || genre in discoverGenres) selectedGenre = genre }
     fun refreshDiscover() { if (session?.role == Role.CUSTOMER && catalog != null) loadDiscover() }
     fun chooseShowtime(id: String) { if (!detailLoading && detailError.isEmpty() && !scheduleChecking) { clearScheduleSelection(); selectedShowtime = scheduleSlots.firstOrNull { it.id == id && canContinue(it) } } }
@@ -500,7 +517,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     fun account() { if (session != null) { notice = null; screen = Screen.PROFILE; refreshProfile() } }
     fun tickets() { if (session?.role == Role.CUSTOMER) { notice = null; screen = Screen.TICKETS } }
     private var voucherReturnScreen=Screen.HOME
-    fun customerHome(){if(session?.role==Role.CUSTOMER)screen=Screen.HOME}
+    fun customerHome() { openHome() }
     fun vouchers() { if (session?.role == Role.CUSTOMER && screen!=Screen.VOUCHERS) {voucherReturnScreen=if(screen==Screen.PROFILE)Screen.PROFILE else Screen.HOME;screen=Screen.VOUCHERS} }
     fun refreshProfile() {
         if (session == null || repository is MockAccountAdapter || loading || cccdVerifying) return

@@ -32,6 +32,7 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
         vm.selectGenre(genre)
         scope.launch { grid.animateScrollToItem(0) }
     }
+    LaunchedEffect(vm.discover) { grid.scrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding()) {
             LazyColumn(state = grid,modifier = Modifier.weight(1f).testTag("movie-schedules"),contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -131,14 +132,11 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
             if (vm.scheduleChecking) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().testTag("home-showtime-checking"))
             }
-            CustomerNavigation(
-                if(vm.discover) 1 else 0,
-                { vm.openHome(); scope.launch { grid.animateScrollToItem(0) } },
-                vm::account,
-                { vm.openDiscover(); scope.launch { grid.animateScrollToItem(0) } },
-                vm::tickets,
-                vm::vouchers,
-                accountAlert = vm.session?.needsCccdVerification == true
+            CustomerBottomBar(
+                vm = vm,
+                selectedIndex = if (vm.discover) 1 else 0,
+                onReselectHome = { scope.launch { grid.animateScrollToItem(0) } },
+                onReselectDiscover = { scope.launch { grid.animateScrollToItem(0) } },
             )
         }
     }

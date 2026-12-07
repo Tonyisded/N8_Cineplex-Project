@@ -39,7 +39,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.nhom8.cineplex.data.*
 import com.nhom8.cineplex.ui.*
-import com.nhom8.cineplex.ui.components.CustomerNavigation
+import com.nhom8.cineplex.ui.components.CustomerBottomBar
 import com.nhom8.cineplex.ui.components.CineplexIcon
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -130,7 +130,7 @@ fun TicketsScreen(vm: CineplexViewModel, state: TicketsState?, onSupport: ((Stri
         TopAppBar(title = { Text(if (selected == null) "Vé của tôi" else "Chi tiết vé", fontWeight = FontWeight.Bold) },
             navigationIcon = { if (selected != null) IconButton(state::closeTicket, Modifier.size(48.dp).testTag("ticket-detail-back").semantics { contentDescription = "Quay lại vé của tôi" }) { CineplexIcon("back", Modifier.size(28.dp).testTag("ticket-detail-back-icon"), color = C.Primary) } },
             actions = { TextButton({ if (selected == null) state.load() else state.openTicket(selected.id) }, enabled = !state.busy) { Text("Tải lại") } })
-    }, bottomBar = { CustomerNavigation(3, vm::back, vm::account, vm::coming, vm::tickets, vm::vouchers, accountAlert = vm.session?.needsCccdVerification == true) }) { padding ->
+    }, bottomBar = { CustomerBottomBar(vm, 3) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.error.isNotBlank()) Text(state.error, color = C.Error)

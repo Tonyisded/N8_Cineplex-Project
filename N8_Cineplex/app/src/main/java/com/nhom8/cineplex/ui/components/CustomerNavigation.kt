@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.nhom8.cineplex.ui.CineplexViewModel
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
 
 @Composable
@@ -70,4 +71,22 @@ fun CustomerNavigation(
             }
         }
     }
+}
+
+@Composable
+fun CustomerBottomBar(
+    vm: CineplexViewModel,
+    selectedIndex: Int,
+    onReselectHome: (() -> Unit)? = null,
+    onReselectDiscover: (() -> Unit)? = null,
+) {
+    CustomerNavigation(
+        selectedIndex = selectedIndex,
+        onHome = { vm.openHome(); onReselectHome?.invoke() },
+        onAccount = vm::account,
+        onComing = { vm.openDiscover(); onReselectDiscover?.invoke() },
+        onTickets = vm::tickets,
+        onVouchers = vm::vouchers,
+        accountAlert = vm.session?.needsCccdVerification == true,
+    )
 }
