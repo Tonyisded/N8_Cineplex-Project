@@ -1,14 +1,5 @@
 # AGENTS.md — N8 Cineplex
 
-## Phát hành Android v1.16 (versionCode 17) trên VPS và GitHub Releases (2026-12-07)
-
-<!-- RELEASE_V116_VERSIONCODE17_20261207 -->
-Sau khi `main` (`f8b081e`, PR #39) hoàn tất gộp toàn bộ tính năng **Staff/Admin & Hỗ trợ** (PR #38), **Khám phá đánh giá & bình luận MoMo Cinema** (PR #37) và **xác thực độ tuổi CCCD eKYC 4 bước** (PR #36), đồng thời backend trên VPS `18.143.100.43` đã chạy migration `20261206000000_staff_operations`, đã nâng Android `build.gradle.kts` lên `versionCode = 17`, `versionName = "1.16"` và phát hành đồng bộ lên cả VPS lẫn GitHub Releases (`v1.16`):
-
-- **Kiểm chứng Android:** Đạt `110/110` unit test (`18` suites), `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug`; xác nhận `BuildConfig.VERSION_CODE = 17`, `VERSION_NAME = "1.16"`, `API_BASE_URL = "https://18.143.100.43/api/v1/"`. Mã SHA-256 của APK (`128.387.671` byte) là `dcfd93748d22effa4e8261076c02f5677ead6b24c53104aa0a6cbfb48c6b2d15`.
-- **Triển khai VPS `18.143.100.43`:** Sao lưu `auth.before-v1.16-20261207.env`, cài `N8-Cineplex-v17-dcfd93748d22effa.apk` vào `/opt/n8-cineplex-releases/android/`, nâng `ANDROID_MIN_VERSION_CODE=17` và `ANDROID_LATEST_VERSION_CODE=17`, recreate container `n8-cineplex-api-1` (`healthy` sau 6 giây) và reload Nginx. Kiểm chứng sống qua HTTPS xác nhận `/api/v1/health` trả `200`, `/api/v1/app/version` trả `17/17`, bản `v16` nhận `426`, bản `v17` nhận `200`, và tải công khai `/api/v1/app/android/download` khớp chính xác SHA-256.
-- **GitHub Releases:** Tạo tag `v1.16` và phát hành release `v1.16` đính kèm `N8-Cineplex-1.16.apk` và `SHA256SUMS.txt`.
-
 ## Nâng cấp Khám phá gợi ý phim theo thể loại, đánh giá & bình luận khán giả từ MoMo Cinema và phát hành v1.15 (2026-12-06)
 
 <!-- DISCOVER_GENRE_REVIEWS_V115_20261206 -->
