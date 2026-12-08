@@ -102,7 +102,7 @@ internal fun OperationsHome(
     var page by rememberSaveable { mutableStateOf<OpsPage?>(null) }
     var incomingThread by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(incomingSupport) {
-        if (incomingSupport != null && isAdmin) {
+        if (incomingSupport != null) {
             incomingThread = incomingSupport
             page = OpsPage.SUPPORT
             onSupportOpened()
@@ -119,6 +119,27 @@ internal fun OperationsHome(
         OpsPage.PAYMENTS to "Vấn đề thanh toán / hoàn tiền",
         OpsPage.DASHBOARD to "Thống kê",
     )
+    if (page == OpsPage.SUPPORT) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ page = null }) { Text("‹ Trở về") }
+                Text(label.getValue(OpsPage.SUPPORT), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(48.dp))
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                SupportPanel(
+                    repo = repo,
+                    role = if (isAdmin) Role.ADMIN else Role.STAFF,
+                    initialThread = incomingThread,
+                    onInitialRead = { incomingThread = null },
+                )
+            }
+        }
+        return
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

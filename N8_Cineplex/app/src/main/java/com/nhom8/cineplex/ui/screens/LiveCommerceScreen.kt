@@ -48,7 +48,7 @@ private fun comboPicture(item: ServerCombo) = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, state: LiveCommerceState, onSupport: ((String?) -> Unit)? = null) {
+fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, state: LiveCommerceState, onSupport: ((SupportEntry) -> Unit)? = null) {
     LaunchedEffect(seats.order?.id) { state.bind(seats.order) }
     LaunchedEffect(seats.order?.status) { state.wallet() }
     state.transactions?.takeIf { it.paymentOrderId != null }?.let { PaymentScreen(vm, it, if (seats.held) seats.secondsLeft else null, onSupport); return }
@@ -142,9 +142,6 @@ fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, sta
                 TextButton({ state.select(null) }, enabled = state.selected != null && !state.busy && !state.unknown) { Text("Bỏ bắp nước đã chọn") }
             } else {
                 Text("Kiểm tra trước khi xác nhận", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                if (onSupport != null) seats.order?.id?.let { id ->
-                    TextButton({ onSupport(id) }) { Text("Hỗ trợ thanh toán và voucher") }
-                }
                 CheckoutCard {
                     Text("Đơn vé của bạn", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("Ghế ${seats.order?.seats?.joinToString { it.seatCode }.orEmpty()}", color = commerceMuted)
@@ -157,12 +154,35 @@ fun LiveCommerceScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, sta
                     }
                     TextButton({ state.backToCombos() }, enabled = !state.busy && !state.unknown) { Text("Đổi bắp nước") }
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     VoucherPicker(state.vouchers, state.promo, state.quote?.subtotal?.toLong() ?: state.estimatedSubtotal,
                         active && !state.busy && !state.unknown && !state.confirmed) { code ->
                         state.promotion(code); state.price()
                     }
-
+                    if (onSupport != null) seats.order?.id?.let { orderId ->
+                        Surface(
+                            color = Color(0xFFFFF7FA),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, Color(0xFFEBD4DC)),
+                            modifier = Modifier.fillMaxWidth().testTag("voucher-support-card"),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Không dùng được voucher?", fontWeight = FontWeight.SemiBold, color = commerceAccent, fontSize = 14.sp)
+                                    Text("Thắc mắc điều kiện ưu đãi? Chat trực tiếp nhân viên.", color = commerceMuted, fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { onSupport(SupportEntry(orderId = orderId, type = "VOUCHER")) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("Hỏi nhân viên", fontSize = 12.sp) }
+                            }
+                        }
+                    }
                 }
                 CheckoutCard {
                     Text("Chi tiết thanh toán", fontWeight = FontWeight.Bold, fontSize = 18.sp)

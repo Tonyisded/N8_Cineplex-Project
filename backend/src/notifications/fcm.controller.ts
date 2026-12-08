@@ -26,7 +26,7 @@ class FcmTokenDto {
 @ApiTags("Notifications")
 @ApiBearerAuth()
 @UseGuards(JwtGuard, RoleGuard)
-@Roles("CUSTOMER", "ADMIN")
+@Roles("CUSTOMER", "STAFF", "ADMIN")
 @Controller("me/fcm-token")
 export class FcmController {
   constructor(private readonly prisma: PrismaService) {}

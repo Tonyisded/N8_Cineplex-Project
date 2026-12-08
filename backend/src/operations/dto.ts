@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  IsOptional,
   IsString,
   IsUUID,
   Length,
@@ -77,6 +78,14 @@ export class MessageDto {
   @IsString()
   @Length(1, 2000)
   message!: string;
+
+  @ApiProperty({
+    required: false,
+    description: "Internal Staff <-> Admin note (hidden from customers)",
+  })
+  @IsOptional()
+  @IsBoolean()
+  isInternal?: boolean;
 }
 
 export class CreateSupportDto extends MessageDto {
@@ -102,9 +111,11 @@ export class FoundItemDto extends MessageDto {
 }
 
 export class SupportActionDto {
-  @ApiProperty({ enum: ["CLAIM", "ESCALATE", "RESOLVE", "CLOSE"] })
-  @IsIn(["CLAIM", "ESCALATE", "RESOLVE", "CLOSE"])
-  action!: "CLAIM" | "ESCALATE" | "RESOLVE" | "CLOSE";
+  @ApiProperty({
+    enum: ["CLAIM", "ESCALATE", "RETURN_TO_STAFF", "RESOLVE", "CLOSE"],
+  })
+  @IsIn(["CLAIM", "ESCALATE", "RETURN_TO_STAFF", "RESOLVE", "CLOSE"])
+  action!: "CLAIM" | "ESCALATE" | "RETURN_TO_STAFF" | "RESOLVE" | "CLOSE";
 }
 
 export class DashboardQuery {

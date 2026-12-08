@@ -9,6 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.*
+import java.io.Closeable
 
 private val operationsJson = Json { ignoreUnknownKeys = true }
 
@@ -25,6 +26,8 @@ private val operationsJson = Json { ignoreUnknownKeys = true }
     val attempts: Int? = null, val refundPhase: String? = null, val providerTransactionId: String? = null,
     val providerObjectId: String? = null, val resolutionNote: String? = null,
     val refundAttempts: List<OpsRefundAttempt> = emptyList(),
+    val createdAt: String? = null, val paidAt: String? = null,
+    val accountMasked: String? = null, val resumable: Boolean = false,
 )
 @Serializable data class OpsOrder(
     val id: String, val bookingCode: String, val emailMasked: String? = null, val status: String,
@@ -39,15 +42,83 @@ private val operationsJson = Json { ignoreUnknownKeys = true }
 @Serializable data class OpsStaff(val id: String, val fullName: String, val email: String, val isActive: Boolean, val invited: Boolean)
 @Serializable data class OpsInvitation(val id: String, val sent: Boolean)
 @Serializable data class OpsShowtime(val id: String, val movie: String, val auditorium: String, val startAt: String)
-@Serializable data class OpsSupportSummary(val id: String, val type: String, val status: String, val movie: String, val bookingCode: String? = null)
-@Serializable data class OpsSupportMessage(val id: String, val authorRole: String? = null, val body: String, val createdAt: String)
-@Serializable data class OpsSupportThread(
+@Serializable data class OpsOpenSupportRef(
     val id: String, val type: String, val status: String, val seatCode: String? = null,
-    val paymentId: String? = null, val assignedToMe: Boolean, val unassigned: Boolean,
-    val canResolve: Boolean = false,
-    val order: OpsOrder, val messages: List<OpsSupportMessage>,
 )
-@Serializable data class OpsEligibility(val items: List<String>, val order: OpsOrder)
+@Serializable data class OpsSupportOrder(
+    val id: String,
+    val bookingCode: String,
+    val status: String,
+    val movie: String,
+    val auditorium: String = "",
+    val startAt: String,
+    val endAt: String,
+    val expiresAt: String,
+    val totalAmount: String,
+    val seats: List<String> = emptyList(),
+    val hasPaymentIntent: Boolean = false,
+    val refundCreatedAt: String? = null,
+    val refundState: String? = null,
+    val eligibleTypes: List<String> = emptyList(),
+    val openRequests: List<OpsOpenSupportRef> = emptyList(),
+)
+@Serializable data class OpsSupportSummary(
+    val id: String,
+    val type: String,
+    val status: String,
+    val movie: String,
+    val bookingCode: String? = null,
+    val orderId: String? = null,
+    val adminQueue: Boolean = false,
+    val assignedToMe: Boolean = false,
+    val unassigned: Boolean = false,
+    val updatedAt: String? = null,
+    val seatCode: String? = null,
+)
+@Serializable data class OpsSupportMessage(
+    val id: String,
+    val authorRole: String? = null,
+    val body: String,
+    val createdAt: String,
+    val isInternal: Boolean = false,
+)
+@Serializable data class OpsSupportThread(
+    val id: String,
+    val type: String,
+    val status: String,
+    val seatCode: String? = null,
+    val paymentId: String? = null,
+    val assignedToMe: Boolean,
+    val unassigned: Boolean,
+    val canResolve: Boolean = false,
+    val order: OpsOrder,
+    val messages: List<OpsSupportMessage>,
+    val adminQueue: Boolean = false,
+    val canClaim: Boolean = false,
+    val canChatCustomer: Boolean = false,
+    val canChatInternal: Boolean = false,
+    val canEscalate: Boolean = false,
+    val canReturnToStaff: Boolean = false,
+    val canResendTicket: Boolean = false,
+    val canCheckPayment: Boolean = false,
+    val canClose: Boolean = false,
+)
+@Serializable data class OpsEligibility(
+    val items: List<String>,
+    val order: OpsOrder,
+    val openRequests: List<OpsOpenSupportRef> = emptyList(),
+)
+@Serializable data class OpsResendResult(
+    val sent: Boolean,
+    val emailSentCount: Int = 0,
+    val item: OpsSupportThread,
+)
+@Serializable data class OpsCheckPaymentResult(
+    val paid: Boolean,
+    val ticketIssued: Boolean,
+    val summary: String,
+    val item: OpsSupportThread,
+)
 @Serializable data class OpsDashboard(
     val from: String, val to: String, val received: String, val refunded: String, val revenue: String,
     val soldSeats: Int, val capacity: Int, val occupiedSeats: Int, val refundedSeats: Int, val noShowSeats: Int,
@@ -61,7 +132,7 @@ private val operationsJson = Json { ignoreUnknownKeys = true }
 @Serializable private data class StaffBody(val email: String, val fullName: String)
 @Serializable private data class StaffStatusBody(val isActive: Boolean)
 @Serializable private data class OpenSupportBody(val orderId: String, val type: String, val message: String, val requestId: String)
-@Serializable private data class SupportMessageBody(val message: String, val requestId: String)
+@Serializable private data class SupportMessageBody(val message: String, val requestId: String, val isInternal: Boolean? = null)
 @Serializable private data class FoundItemBody(val showtimeId: String, val seatCode: String, val message: String, val requestId: String)
 @Serializable private data class SupportActionBody(val action: String)
 
@@ -82,16 +153,20 @@ private interface OperationsApi {
     @GET("staff/lost-items/showtimes/{id}/seats") suspend fun lostSeats(@Header("Authorization") auth: String, @Path("id") id: String): OpsItems<String>
     @POST("staff/lost-items") suspend fun found(@Header("Authorization") auth: String, @Body body: FoundItemBody)
     @GET("support") suspend fun support(@Header("Authorization") auth: String): OpsItems<OpsSupportSummary>
+    @GET("support/orders") suspend fun supportOrders(@Header("Authorization") auth: String): OpsItems<OpsSupportOrder>
     @GET("support/{id}") suspend fun supportThread(@Header("Authorization") auth: String, @Path("id") id: String): OpsItem<OpsSupportThread>
     @GET("support/orders/{id}/types") suspend fun types(@Header("Authorization") auth: String, @Path("id") id: String): OpsEligibility
     @POST("support") suspend fun createSupport(@Header("Authorization") auth: String, @Body body: OpenSupportBody): OpsItem<OpsSupportThread>
     @POST("support/{id}/messages") suspend fun reply(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: SupportMessageBody): OpsItem<OpsSupportThread>
     @POST("support/{id}/action") suspend fun supportAction(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: SupportActionBody)
+    @POST("support/{id}/resend-ticket") suspend fun resendTicketFromSupport(@Header("Authorization") auth: String, @Path("id") id: String): OpsResendResult
+    @POST("support/{id}/check-payment") suspend fun checkPaymentFromSupport(@Header("Authorization") auth: String, @Path("id") id: String): OpsCheckPaymentResult
     @GET("admin/dashboard") suspend fun dashboard(@Header("Authorization") auth: String, @Query("days") days: Int): OpsItem<OpsDashboard>
 }
 
 class OperationsRepository(private val account: ApiAccountRepository) {
     private val customerTickets = ApiTicketsRepository(account)
+    private val socketClient = SupportSocketClient(account)
     private val api = Retrofit.Builder().baseUrl(BuildConfig.API_BASE_URL)
         .client(cineplexHttpClient())
         .addConverterFactory(operationsJson.asConverterFactory("application/json".toMediaType()))
@@ -116,13 +191,36 @@ class OperationsRepository(private val account: ApiAccountRepository) {
     suspend fun found(id: String, seat: String, text: String, requestId: String) =
         account.withAuthorization { api.found(it, FoundItemBody(id, seat, text, requestId)) }
     suspend fun support() = account.withAuthorization { api.support(it).items }
+    suspend fun supportOrders() = account.withAuthorization { api.supportOrders(it).items }
     suspend fun thread(id: String) = account.withAuthorization { api.supportThread(it, id).item }
     suspend fun types(orderId: String) = account.withAuthorization { api.types(it, orderId) }
     suspend fun create(orderId: String, type: String, text: String, requestId: String) =
         account.withAuthorization { api.createSupport(it, OpenSupportBody(orderId, type, text, requestId)).item }
-    suspend fun reply(id: String, text: String, requestId: String) =
-        account.withAuthorization { api.reply(it, id, SupportMessageBody(text, requestId)).item }
+    suspend fun reply(id: String, text: String, requestId: String, isInternal: Boolean = false) =
+        account.withAuthorization {
+            api.reply(it, id, SupportMessageBody(text, requestId, if (isInternal) true else null)).item
+        }
     suspend fun supportAction(id: String, action: String) = account.withAuthorization { api.supportAction(it, id, SupportActionBody(action)) }
+    suspend fun resendFromTicket(id: String) = account.withAuthorization { api.resendTicketFromSupport(it, id) }
+    suspend fun checkFromTicket(id: String) = account.withAuthorization { api.checkPaymentFromSupport(it, id) }
     suspend fun dashboard(days: Int) = account.withAuthorization { api.dashboard(it, days).item }
     suspend fun checkCustomerPayment(id: String) = customerTickets.checkPayment(id)
+    suspend fun resumeRefundIssue(paymentId: String, requestId: String, note: String) =
+        customerTickets.resumeIssue(paymentId, requestId, note)
+    suspend fun resolvePaymentIssue(paymentId: String, bankRefunded: Boolean, note: String) =
+        customerTickets.resolveIssue(
+            paymentId,
+            if (bankRefunded) "MARK_BANK_REFUNDED" else "MARK_RESOLVED",
+            note,
+        )
+    suspend fun watchSupportInbox(
+        onUpdated: () -> Unit,
+        onConnection: (Boolean) -> Unit,
+    ): Closeable = socketClient.watchInbox(onUpdated, onConnection)
+    suspend fun watchSupportThread(
+        requestId: String,
+        onMessage: (SupportSocketMessageEvent) -> Unit,
+        onUpdated: (SupportSocketUpdateEvent?) -> Unit,
+        onConnection: (Boolean) -> Unit,
+    ): Closeable = socketClient.watchThread(requestId, onMessage, onUpdated, onConnection)
 }

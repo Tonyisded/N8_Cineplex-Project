@@ -9,25 +9,49 @@ import { jsonRecord } from "./operations.service.js";
 
 const notices: Record<
   string,
-  { title: string; text: string; email?: boolean }
+  {
+    title: string;
+    text: string;
+    email?: boolean;
+    audience?: "ADMIN" | "STAFF" | "CUSTOMER";
+  }
 > = {
   ADMIN_NEW: {
     title: "Yêu cầu hỗ trợ mới",
     text: "Mở hộp hỗ trợ Admin để xem yêu cầu.",
+    audience: "ADMIN",
+  },
+  STAFF_NEW: {
+    title: "Yêu cầu hỗ trợ mới từ khách",
+    text: "Mở hộp hỗ trợ Staff để tiếp nhận và phản hồi.",
+    audience: "STAFF",
+  },
+  INTERNAL_ADMIN: {
+    title: "Tin nhắn nội bộ từ Staff",
+    text: "Staff vừa gửi trao đổi nội bộ trong một yêu cầu hỗ trợ.",
+    audience: "ADMIN",
+  },
+  INTERNAL_STAFF: {
+    title: "Tin nhắn nội bộ từ Admin",
+    text: "Admin vừa phản hồi nội bộ trong một yêu cầu hỗ trợ.",
+    audience: "STAFF",
   },
   FOUND_ITEM: {
     title: "Có cập nhật về đồ thất lạc",
     text: "Rạp đã ghi nhận món đồ tại ghế của bạn. Bạn có thể xem chi tiết và trả lời trong mục Hỗ trợ trên ứng dụng.",
     email: true,
+    audience: "CUSTOMER",
   },
   CUSTOMER_REPLY: {
     title: "N8 Cineplex đã trả lời",
     text: "Mở mục Hỗ trợ để xem phản hồi mới.",
+    audience: "CUSTOMER",
   },
   RESOLVED: {
     title: "Yêu cầu đã được giải quyết",
     text: "Mở mục Hỗ trợ trong ứng dụng để xem kết quả.",
     email: true,
+    audience: "CUSTOMER",
   },
 };
 
@@ -123,10 +147,14 @@ export class SupportNotifications {
     const state = jsonRecord(message.delivery);
     const pushed = jsonRecord(state.pushed);
     const owner = message.request.order.user;
-    const adminAudience = message.notice === "ADMIN_NEW";
-    const sendPush = push && (adminAudience || owner.isActive);
+    const audience = notice?.audience ?? "CUSTOMER";
+    const sendPush = push && (audience !== "CUSTOMER" || owner.isActive);
     const sendEmail =
-      email && notice?.email && owner.isActive && !!owner.emailVerifiedAt;
+      email &&
+      audience === "CUSTOMER" &&
+      notice?.email &&
+      owner.isActive &&
+      !!owner.emailVerifiedAt;
     if (!notice || (!sendPush && !sendEmail)) {
       // Keep the event available if the relevant notification channel is turned on later.
       await this.db.supportMessage.updateMany({
@@ -141,12 +169,17 @@ export class SupportNotifications {
 
     const recipients = !sendPush
       ? []
-      : adminAudience
+      : audience === "ADMIN"
         ? await this.db.user.findMany({
             where: { role: "ADMIN", isActive: true },
             select: { id: true, fcmToken: true },
           })
-        : [owner];
+        : audience === "STAFF"
+          ? await this.db.user.findMany({
+              where: { role: "STAFF", isActive: true },
+              select: { id: true, fcmToken: true },
+            })
+          : [owner];
     let sentEmail = state.emailSent === true;
     if (sendEmail && !sentEmail)
       sentEmail = await this.mail.sendTransaction(owner.email, {

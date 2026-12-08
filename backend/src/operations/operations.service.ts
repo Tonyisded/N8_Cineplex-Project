@@ -118,6 +118,19 @@ export function orderView(order: OperationalOrder, role: Role) {
             providerTransactionId: p.providerTransactionId,
             providerObjectId: p.providerObjectId,
             resolutionNote: p.resolutionNote,
+            accountMasked:
+              typeof jsonRecord(p.notificationState).recipientLabel === "string"
+                ? (jsonRecord(p.notificationState).recipientLabel as string)
+                : null,
+            resumable:
+              p.kind === "REFUND" &&
+              p.operationState === "NEEDS_REVIEW" &&
+              refund.version === 3 &&
+              refund.phase === "WAITING_FUNDS" &&
+              typeof refund.sendAttempts === "number" &&
+              refund.sendAttempts < 4 &&
+              !!p.providerObjectId &&
+              (!p.leaseUntil || p.leaseUntil <= new Date()),
           }
         : {}),
     };

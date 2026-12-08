@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { ProviderDeferred } from "./provider-governor.js";
 import {
   Injectable,
+  Optional,
   BadRequestException,
   ConflictException,
   NotFoundException,
@@ -16,6 +17,7 @@ import { PrismaService } from "../prisma.service.js";
 import { assertBookingAgeEligibility } from "../auth/age-policy.js";
 import { BookingGateway } from "../booking/booking.gateway.js";
 import { PayosAdapter } from "./payos.adapter.js";
+import { PaymentLifecycleEvents } from "./payment-events.js";
 import {
   sealPaymentData,
   openPaymentData,
@@ -80,6 +82,7 @@ export class PaymentsService {
     private readonly config: ConfigService,
     private readonly provider: PayosAdapter,
     private readonly gateway: BookingGateway,
+    @Optional() private readonly events?: PaymentLifecycleEvents,
   ) {}
   private enabled(key: string) {
     const value = this.config.get(key);
@@ -255,6 +258,7 @@ export class PaymentsService {
         (p.operationState === "NEEDS_REVIEW"
           ? "Cần xác minh hoặc hỗ trợ"
           : null),
+      createdAt: p.createdAt?.toISOString() ?? null,
       paidAt: p.paidAt?.toISOString() ?? null,
     };
   }
@@ -307,7 +311,10 @@ export class PaymentsService {
       },
       { timeout: 15000, maxWait: 10000 },
     );
-    if (paidOrder) this.publish(paidOrder, "PAYMENT_PAID", "SEAT_SOLD");
+    if (paidOrder) {
+      this.publish(paidOrder, "PAYMENT_PAID", "SEAT_SOLD");
+      this.events?.emitOrderFinancialSettled((paidOrder as FullOrder).id);
+    }
     if ("ticket" in result && result.ticket)
       return this.wrap({
         id: result.ticket.id,
@@ -713,7 +720,10 @@ export class PaymentsService {
       },
       { timeout: 15000, maxWait: 10000 },
     );
-    if (changed) this.publish(order, "PAYMENT_PAID", "SEAT_SOLD");
+    if (changed) {
+      this.publish(order, "PAYMENT_PAID", "SEAT_SOLD");
+      this.events?.emitOrderFinancialSettled(order.id);
+    }
   }
   async orders(userId: string) {
     const now = await this.now(this.db);
@@ -759,7 +769,7 @@ export class PaymentsService {
     t: Ticket & {
       order: {
         status: string;
-        showtime: { startAt: Date };
+        showtime: { startAt: Date; endAt: Date };
         payments: Payment[];
       };
     },
@@ -773,6 +783,8 @@ export class PaymentsService {
       bookingCode: t.bookingCode,
       issuedAt: t.issuedAt.toISOString(),
       expiresAt: t.expiresAt.toISOString(),
+      showtimeStartAt: t.order.showtime.startAt.toISOString(),
+      showtimeEndAt: t.order.showtime.endAt.toISOString(),
       snapshot: t.snapshot,
       refundEligible: canRefund(
         t.order.status,
@@ -1045,6 +1057,8 @@ export class PaymentsService {
         },
         { timeout: 15000, maxWait: 10000 },
       );
+      if (success && p.orderId)
+        this.events?.emitOrderFinancialSettled(p.orderId);
     } catch {
       await this.db.payment.updateMany({
         where: { id, operationState: { not: "SUCCEEDED" } },
@@ -1355,6 +1369,8 @@ export class PaymentsService {
           },
         });
       });
+      if (success && p?.orderId)
+        this.events?.emitOrderFinancialSettled(p.orderId);
     }
   }
   async issues() {
@@ -1494,59 +1510,59 @@ export class PaymentsService {
         "REFUND_DEBT_OPEN",
         "Không đóng nghĩa vụ hoàn khi chưa trả tiền.",
       );
-    return this.wrap(
-      await this.db.$transaction(async (tx) => {
-        if (p.orderId) await this.lockOrder(tx, p.orderId);
-        const current = await tx.payment.findUniqueOrThrow({ where: { id } });
-        if (current.status !== "NEEDS_ADMIN")
-          throw fail("ISSUE_ALREADY_RESOLVED", "Vấn đề đã được xử lý.");
-        if (
-          current.operationState !== p.operationState ||
-          current.providerObjectId !== p.providerObjectId ||
-          (current.leaseUntil && current.leaseUntil > new Date())
-        )
-          throw fail(
-            "PAYOUT_UNCERTAIN",
-            "Lệnh chi đã thay đổi; hãy kiểm tra lại.",
-          );
-        const inFlight = await tx.payment.count({
-          where: {
-            parentId: p.id,
-            kind: "REFUND",
-            operationState: {
-              in: ["REQUESTED", "PROCESSING", "UNKNOWN", "SUCCEEDED"],
-            },
+    const resolved = await this.db.$transaction(async (tx) => {
+      if (p.orderId) await this.lockOrder(tx, p.orderId);
+      const current = await tx.payment.findUniqueOrThrow({ where: { id } });
+      if (current.status !== "NEEDS_ADMIN")
+        throw fail("ISSUE_ALREADY_RESOLVED", "Vấn đề đã được xử lý.");
+      if (
+        current.operationState !== p.operationState ||
+        current.providerObjectId !== p.providerObjectId ||
+        (current.leaseUntil && current.leaseUntil > new Date())
+      )
+        throw fail(
+          "PAYOUT_UNCERTAIN",
+          "Lệnh chi đã thay đổi; hãy kiểm tra lại.",
+        );
+      const inFlight = await tx.payment.count({
+        where: {
+          parentId: p.id,
+          kind: "REFUND",
+          operationState: {
+            in: ["REQUESTED", "PROCESSING", "UNKNOWN", "SUCCEEDED"],
           },
+        },
+      });
+      if (inFlight)
+        throw fail(
+          "PAYOUT_UNCERTAIN",
+          "Khoản thu đã có nghĩa vụ hoàn đang xử lý hoặc đã hoàn.",
+        );
+      const updated = await tx.payment.update({
+        where: { id },
+        data: {
+          status: "RESOLVED",
+          operationState:
+            action === "MARK_BANK_REFUNDED" ? "SUCCEEDED" : "NEEDS_REVIEW",
+          resolutionNote: note,
+          resolvedBy: actor,
+          paidAt: action === "MARK_BANK_REFUNDED" ? await this.now(tx) : null,
+        },
+      });
+      if (p.kind === "REFUND" && p.orderId) {
+        await tx.order.update({
+          where: { id: p.orderId },
+          data: { status: "REFUNDED" },
         });
-        if (inFlight)
-          throw fail(
-            "PAYOUT_UNCERTAIN",
-            "Khoản thu đã có nghĩa vụ hoàn đang xử lý hoặc đã hoàn.",
-          );
-        const updated = await tx.payment.update({
-          where: { id },
-          data: {
-            status: "RESOLVED",
-            operationState:
-              action === "MARK_BANK_REFUNDED" ? "SUCCEEDED" : "NEEDS_REVIEW",
-            resolutionNote: note,
-            resolvedBy: actor,
-            paidAt: action === "MARK_BANK_REFUNDED" ? await this.now(tx) : null,
-          },
+        await tx.ticket.update({
+          where: { orderId: p.orderId },
+          data: { status: "REFUNDED", refundedAt: await this.now(tx) },
         });
-        if (p.kind === "REFUND" && p.orderId) {
-          await tx.order.update({
-            where: { id: p.orderId },
-            data: { status: "REFUNDED" },
-          });
-          await tx.ticket.update({
-            where: { orderId: p.orderId },
-            data: { status: "REFUNDED", refundedAt: await this.now(tx) },
-          });
-        }
-        return this.publicRefund(updated);
-      }),
-    );
+      }
+      return this.publicRefund(updated);
+    });
+    if (p.orderId) this.events?.emitOrderFinancialSettled(p.orderId);
+    return this.wrap(resolved);
   }
   async pruneExpiredOrders() {
     return this.db.$transaction(async (tx) => {

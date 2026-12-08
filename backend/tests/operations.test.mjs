@@ -57,13 +57,58 @@ test("support eligibility is checked against the order, the refund and the showt
     ),
     ["TICKET_EMAIL", "LOST_ITEM", "SERVICE_FEEDBACK"],
   );
+  // Refund < 60s must NOT unlock REFUND support yet.
   assert.deepEqual(
     supportTypes(
       {
         ...base,
         status: "REFUND_PENDING",
         ticket: {},
-        payments: [{ kind: "REFUND" }],
+        payments: [
+          {
+            kind: "REFUND",
+            operationState: "PROCESSING",
+            createdAt: new Date(+now - 59_000),
+          },
+        ],
+      },
+      now,
+    ),
+    [],
+  );
+  // Refund already SUCCEEDED must NOT unlock REFUND support.
+  assert.deepEqual(
+    supportTypes(
+      {
+        ...base,
+        status: "REFUNDED",
+        ticket: {},
+        payments: [
+          {
+            kind: "REFUND",
+            operationState: "SUCCEEDED",
+            createdAt: new Date(+now - 120_000),
+          },
+        ],
+      },
+      now,
+    ),
+    [],
+  );
+  // Refund >= 60s and not SUCCEEDED unlocks REFUND support.
+  assert.deepEqual(
+    supportTypes(
+      {
+        ...base,
+        status: "REFUND_PENDING",
+        ticket: {},
+        payments: [
+          {
+            kind: "REFUND",
+            operationState: "PROCESSING",
+            createdAt: new Date(+now - 60_000),
+          },
+        ],
       },
       now,
     ),
@@ -204,6 +249,9 @@ test("real HTTP guards isolate Customer, Staff and Admin operations", async () =
         useValue: {
           list: async (user) => ({ actor: user.id }),
           create: async (_, user) => ({ actor: user.id }),
+          supportOrders: async (userId) => ({ actor: userId }),
+          resendTicket: async (id, user) => ({ id, actor: user.id }),
+          checkPayment: async (id, user) => ({ id, actor: user.id }),
         },
       },
     ],
@@ -280,6 +328,27 @@ test("real HTTP guards isolate Customer, Staff and Admin operations", async () =
     assert.deepEqual(await (await send("/support", "CUSTOMER")).json(), {
       actor: userIds.CUSTOMER,
     });
+    assert.deepEqual(await (await send("/support/orders", "CUSTOMER")).json(), {
+      actor: userIds.CUSTOMER,
+    });
+    assert.equal((await send("/support/orders", "STAFF")).status, 403);
+    const reqId = randomUUID();
+    assert.equal(
+      (await send(`/support/${reqId}/resend-ticket`, "CUSTOMER", {})).status,
+      403,
+    );
+    assert.equal(
+      (await send(`/support/${reqId}/resend-ticket`, "STAFF", {})).status,
+      200,
+    );
+    assert.equal(
+      (await send(`/support/${reqId}/check-payment`, "CUSTOMER", {})).status,
+      403,
+    );
+    assert.equal(
+      (await send(`/support/${reqId}/check-payment`, "ADMIN", {})).status,
+      200,
+    );
   } finally {
     await app.close();
   }

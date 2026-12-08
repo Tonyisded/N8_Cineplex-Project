@@ -6,6 +6,7 @@ import { OperationsService } from "./operations.service.js";
 import { OperationsAdminService } from "./admin.service.js";
 import { SupportService } from "./support.service.js";
 import { SupportNotifications } from "./support-notifications.js";
+import { SupportGateway } from "./support.gateway.js";
 import {
   ComboImageController,
   OperationsAdminController,
@@ -20,6 +21,7 @@ import {
     OperationsAdminService,
     SupportService,
     SupportNotifications,
+    SupportGateway,
   ],
   controllers: [
     OperationsController,

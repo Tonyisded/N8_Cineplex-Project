@@ -290,6 +290,7 @@ test("operations transactions, support ownership, fake delivery and dashboard on
             orderId: refunded.order.id,
             expectedAmount: 100000,
             expiresAt: new Date(),
+            createdAt: new Date(Date.now() - 120_000),
             status: "NEEDS_ADMIN",
             operationState: "NEEDS_REVIEW",
             paymentCode: randomUUID(),

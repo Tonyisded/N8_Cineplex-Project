@@ -94,7 +94,12 @@ class MainActivity : ComponentActivity() {
                 if (vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER) {
                     pendingTicketId?.let { id -> transactions.closePayment(); vm.tickets(); transactions.openTicket(id); pendingTicketId = null }
                 }
-                if (vm.session?.role in listOf(com.nhom8.cineplex.model.Role.CUSTOMER, com.nhom8.cineplex.model.Role.ADMIN)) {
+                if (vm.session?.role in listOf(
+                        com.nhom8.cineplex.model.Role.CUSTOMER,
+                        com.nhom8.cineplex.model.Role.STAFF,
+                        com.nhom8.cineplex.model.Role.ADMIN,
+                    )
+                ) {
                     if (com.nhom8.cineplex.data.TicketPush.initialize(applicationContext)) {
                         val prefs = getSharedPreferences("ticket-notifications", MODE_PRIVATE)
                         if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("permission-requested", false)) {
@@ -125,8 +130,9 @@ fun CineplexApp(
     val grid = rememberLazyListState()
     val signedIn = vm.session != null
     var customerSupport by remember(vm.session?.id) { mutableStateOf<SupportEntry?>(null) }
-    val onSupport: ((String?) -> Unit)? = if (operations == null) null else { orderId ->
-        customerSupport = SupportEntry(orderId = orderId)
+    var supportRefreshTick by remember(vm.session?.id) { mutableIntStateOf(0) }
+    val onSupport: ((SupportEntry) -> Unit)? = if (operations == null) null else { entry ->
+        customerSupport = entry
     }
     LaunchedEffect(supportId, vm.session?.id) {
         if (supportId != null && vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER) {
@@ -211,10 +217,10 @@ fun CineplexApp(
                         Screen.ADMIN -> if (operations == null) AdminScreen(vm, commerce.live?.transactions)
                             else OperationsHome(vm, operations, commerce.live?.transactions, supportId, onSupportOpened)
                         Screen.STAFF_HOME -> if (operations == null) StaffScreen(vm)
-                            else OperationsHome(vm, operations, commerce.live?.transactions)
+                            else OperationsHome(vm, operations, commerce.live?.transactions, supportId, onSupportOpened)
                         Screen.PROFILE -> ProfileScreen(vm)
                         Screen.VOUCHERS -> VoucherWalletScreen(commerce,vm::back,vm)
-                        Screen.TICKETS -> TicketsScreen(vm,commerce.live?.transactions,onSupport)
+                        Screen.TICKETS -> TicketsScreen(vm,commerce.live?.transactions,onSupport,operations,supportRefreshTick)
                     }
                 }
                 vm.notice?.let { CineplexDialog(it,vm::dismissNotice,vm::logout) }
@@ -224,6 +230,7 @@ fun CineplexApp(
                 if (support != null && operations != null && vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER)
                     CustomerSupportDialog(operations, commerce.live?.transactions?.orders.orEmpty(), support) {
                         customerSupport = null
+                        supportRefreshTick += 1
                     }
             }
         }

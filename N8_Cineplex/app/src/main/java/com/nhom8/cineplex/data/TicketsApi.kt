@@ -19,11 +19,12 @@ import java.util.concurrent.TimeUnit
     val voucherCode: String? = null
 )
 @Serializable data class ServerRefund(val id: String, val status: String, val operationState: String = "",
-    val amount: String, val accountMasked: String? = null, val reason: String? = null, val paidAt: String? = null)
+    val amount: String, val accountMasked: String? = null, val reason: String? = null,
+    val paidAt: String? = null, val createdAt: String? = null)
 @Serializable data class ServerTicket(val id: String, val orderId: String, val status: String,
     val bookingCode: String, val issuedAt: String, val expiresAt: String, val snapshot: TicketSnapshot,
     val refundEligible: Boolean = false, val refundReason: String? = null, val accountMasked: String? = null,
-    val refund: ServerRefund? = null)
+    val refund: ServerRefund? = null, val showtimeStartAt: String? = null, val showtimeEndAt: String? = null)
 @Serializable data class ServerPayment(val id: String, val orderId: String, val status: String,
     val operationState: String = "", val amount: String, val expiresAt: String,
     val qrCode: String? = null, val checkoutUrl: String? = null, val description: String? = null,

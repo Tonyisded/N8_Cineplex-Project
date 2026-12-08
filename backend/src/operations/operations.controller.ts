@@ -70,8 +70,13 @@ export class OperationsController {
   @Post("orders/:id/resend-ticket")
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  resend(@Param("id", ParseUUIDPipe) id: string) {
-    return this.operations.resend(id);
+  async resend(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+  ) {
+    const result = await this.operations.resend(id);
+    await this.support.resolveEmailTicketsForOrder(id, req.user);
+    return result;
   }
 
   @Roles("STAFF")
@@ -119,6 +124,12 @@ export class SupportController {
   }
 
   @Roles("CUSTOMER")
+  @Get("orders")
+  orders(@Req() req: AuthRequest) {
+    return this.support.supportOrders(req.user.id);
+  }
+
+  @Roles("CUSTOMER")
   @Get("orders/:id/types")
   types(@Param("id", ParseUUIDPipe) id: string, @Req() req: AuthRequest) {
     return this.support.eligibility(id, req.user.id);
@@ -152,6 +163,28 @@ export class SupportController {
     @Req() req: AuthRequest,
   ) {
     return this.support.action(id, dto, req.user);
+  }
+
+  @Roles("STAFF", "ADMIN")
+  @Post(":id/resend-ticket")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  resendTicket(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+  ) {
+    return this.support.resendTicket(id, req.user);
+  }
+
+  @Roles("STAFF", "ADMIN")
+  @Post(":id/check-payment")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 8, ttl: 60000 } })
+  checkPayment(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+  ) {
+    return this.support.checkPayment(id, req.user);
   }
 }
 

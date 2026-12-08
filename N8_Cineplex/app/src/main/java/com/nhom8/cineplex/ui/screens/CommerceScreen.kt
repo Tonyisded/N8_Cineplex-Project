@@ -65,7 +65,7 @@ private fun PriceLine(label: String, amount: Long, emphasized: Boolean = false) 
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CommercePreviewScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, movie: Movie, slot: ShowtimeDto, state: CommerceState, onSupport: ((String?) -> Unit)? = null) {
+fun CommercePreviewScreen(vm: CineplexViewModel, seats: SeatSelectionViewModel, movie: Movie, slot: ShowtimeDto, state: CommerceState, onSupport: ((SupportEntry) -> Unit)? = null) {
     state.live?.let { LiveCommerceScreen(vm, seats, it, onSupport); return }
     LaunchedEffect(seats.order?.id) { state.bindHold(seats.order?.id) }
     var options by remember { mutableStateOf<ComboChoice?>(null) }
