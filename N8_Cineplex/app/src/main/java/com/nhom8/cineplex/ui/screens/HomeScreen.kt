@@ -24,7 +24,12 @@ import kotlinx.coroutines.launch
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
+fun HomeScreen(
+    vm: CineplexViewModel,
+    grid: LazyListState,
+    onSupport: ((SupportEntry) -> Unit)? = null,
+    supportSummary: SupportBannerState = SupportBannerState(),
+) {
     val scope = rememberCoroutineScope()
     val filtered = if (vm.discover) vm.genreFilteredMovies else vm.filteredMovies
     var inspectedReviews by remember { mutableStateOf<com.nhom8.cineplex.model.DiscoverMovieItem?>(null) }
@@ -38,7 +43,15 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
             LazyColumn(state = grid,modifier = Modifier.weight(1f).testTag("movie-schedules"),contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item(key = "header") {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.SpaceBetween) { CineplexLogo(88.dp); Avatar(vm::account, session = vm.session) }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.SpaceBetween) {
+                            CineplexLogo(88.dp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (onSupport != null) {
+                                    SupportHeaderButton(supportSummary, onClick = { onSupport(SupportEntry()) })
+                                }
+                                Avatar(vm::account, session = vm.session)
+                            }
+                        }
                         if (!vm.discover) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Muted("Xin chào, ${vm.session?.name.orEmpty()}")
@@ -46,6 +59,9 @@ fun HomeScreen(vm: CineplexViewModel, grid: LazyListState) {
                             }
                         }
                         SearchField(vm.query,{ vm.query = it })
+                        if (onSupport != null && supportSummary.hasOpen) {
+                            HomeSupportReminderBanner(supportSummary, onOpen = onSupport)
+                        }
                         if (vm.session?.needsCccdVerification == true) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),

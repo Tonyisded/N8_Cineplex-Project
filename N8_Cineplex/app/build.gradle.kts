@@ -24,8 +24,8 @@ android {
         applicationId = "com.nhom8.cineplex"
         minSdk = 24
         targetSdk = 37
-        versionCode = 19
-        versionName = "1.18"
+        versionCode = 20
+        versionName = "1.19"
 
         buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${providers.gradleProperty("firebaseApplicationId").getOrElse("")}\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty("firebaseApiKey").getOrElse("")}\"")

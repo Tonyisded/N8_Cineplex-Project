@@ -36,7 +36,10 @@ import kotlinx.coroutines.delay
 import com.nhom8.cineplex.data.ApiAccountRepository
 import com.nhom8.cineplex.data.ApiSeatRepository
 import com.nhom8.cineplex.data.OperationsRepository
+import com.nhom8.cineplex.data.OpsSupportSummary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import com.nhom8.cineplex.model.Screen
 import com.nhom8.cineplex.ui.CineplexViewModel
 import com.nhom8.cineplex.ui.SeatSelectionViewModel
@@ -131,8 +134,37 @@ fun CineplexApp(
     val signedIn = vm.session != null
     var customerSupport by remember(vm.session?.id) { mutableStateOf<SupportEntry?>(null) }
     var supportRefreshTick by remember(vm.session?.id) { mutableIntStateOf(0) }
+    var customerSupportInbox by remember(vm.session?.id) { mutableStateOf<List<OpsSupportSummary>>(emptyList()) }
+    val supportSummary = remember(customerSupportInbox) { summarizeCustomerSupportInbox(customerSupportInbox) }
+    val supportScope = rememberCoroutineScope()
     val onSupport: ((SupportEntry) -> Unit)? = if (operations == null) null else { entry ->
         customerSupport = entry
+    }
+    LaunchedEffect(operations, vm.session?.id, vm.session?.role, supportRefreshTick) {
+        if (operations != null && vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER) {
+            runCatching { operations.support() }.onSuccess { customerSupportInbox = it }
+        } else {
+            customerSupportInbox = emptyList()
+        }
+    }
+    LaunchedEffect(operations, vm.session?.id, vm.session?.role) {
+        if (operations == null || vm.session?.role != com.nhom8.cineplex.model.Role.CUSTOMER) return@LaunchedEffect
+        var closeable: java.io.Closeable? = null
+        try {
+            closeable = runCatching {
+                operations.watchSupportInbox(
+                    onUpdated = {
+                        supportScope.launch {
+                            runCatching { operations.support() }.onSuccess { customerSupportInbox = it }
+                        }
+                    },
+                    onConnection = {},
+                )
+            }.getOrNull()
+            awaitCancellation()
+        } finally {
+            runCatching { closeable?.close() }
+        }
     }
     LaunchedEffect(supportId, vm.session?.id) {
         if (supportId != null && vm.session?.role == com.nhom8.cineplex.model.Role.CUSTOMER) {
@@ -166,7 +198,7 @@ fun CineplexApp(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, vm) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { seats.refreshClock(); vm.refreshProfile(); vm.refreshCatalog();  } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { seats.refreshClock(); vm.refreshProfile(); vm.refreshCatalog(); supportRefreshTick += 1 } }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
@@ -208,7 +240,7 @@ fun CineplexApp(
                                     TextButton({vm.resumeHold(order.showtimeId)},enabled=!vm.scheduleChecking,modifier=Modifier.testTag("resume-hold")) {Text("Xem giữ chỗ")}
                                 }
                             }
-                            Box(Modifier.weight(1f)) {HomeScreen(vm,grid)}
+                            Box(Modifier.weight(1f)) { HomeScreen(vm, grid, onSupport, supportSummary) }
                         }
                         Screen.DETAIL -> vm.movie?.let { selected -> savedScreens.SaveableStateProvider("detail-${selected.id}") { DetailExperienceScreen(vm,selected) } }
                         Screen.SHOWTIMES -> vm.movie?.let { selected -> savedScreens.SaveableStateProvider("showtimes-${selected.id}") { DetailShowtimesScreen(vm,selected) } }
@@ -219,8 +251,8 @@ fun CineplexApp(
                         Screen.STAFF_HOME -> if (operations == null) StaffScreen(vm)
                             else OperationsHome(vm, operations, commerce.live?.transactions, supportId, onSupportOpened)
                         Screen.PROFILE -> ProfileScreen(vm)
-                        Screen.VOUCHERS -> VoucherWalletScreen(commerce,vm::back,vm)
-                        Screen.TICKETS -> TicketsScreen(vm,commerce.live?.transactions,onSupport,operations,supportRefreshTick)
+                        Screen.VOUCHERS -> VoucherWalletScreen(commerce,vm::back,vm,onSupport,supportSummary)
+                        Screen.TICKETS -> TicketsScreen(vm,commerce.live?.transactions,onSupport,operations,supportRefreshTick,supportSummary)
                     }
                 }
                 vm.notice?.let { CineplexDialog(it,vm::dismissNotice,vm::logout) }

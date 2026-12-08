@@ -1,6 +1,7 @@
 package com.nhom8.cineplex
 
 import com.nhom8.cineplex.data.OpsSupportMessage
+import com.nhom8.cineplex.data.OpsSupportSummary
 import com.nhom8.cineplex.data.ServerRefund
 import com.nhom8.cineplex.data.ServerTicket
 import com.nhom8.cineplex.data.SupportSocketMessageEvent
@@ -11,6 +12,7 @@ import com.nhom8.cineplex.model.Role
 import com.nhom8.cineplex.ui.screens.RefundSupportUiState
 import com.nhom8.cineplex.ui.screens.assessRefundSupportUi
 import com.nhom8.cineplex.ui.screens.canCustomerCloseTicket
+import com.nhom8.cineplex.ui.screens.summarizeCustomerSupportInbox
 import com.nhom8.cineplex.ui.screens.ticketContextualSupportTypes
 import com.nhom8.cineplex.ui.screens.visibleMessagesForRole
 import kotlinx.serialization.json.Json
@@ -166,5 +168,49 @@ class SupportFlowTest {
         val parsedUpd = json.decodeFromString<SupportSocketUpdateEvent>(updPayload)
         assertEquals("RESOLVED", parsedUpd.status)
         assertEquals("RESOLVED", parsedUpd.reason)
+    }
+
+    @Test
+    fun homeSupportBannerSummaryPrioritizesWaitingCustomerAndHidesWhenAllClosed() {
+        val closedOnly = listOf(
+            OpsSupportSummary("r1", "VOUCHER", "RESOLVED", "Phim A"),
+            OpsSupportSummary("r2", "LOST_ITEM", "CLOSED", "Phim B"),
+        )
+        val emptyState = summarizeCustomerSupportInbox(closedOnly)
+        assertFalse(emptyState.hasOpen)
+        assertFalse(emptyState.hasWaitingReply)
+        assertEquals(0, emptyState.openCount)
+
+        val singleOpen = listOf(
+            OpsSupportSummary("r3", "ACCESSIBILITY", "ASSIGNED", "Phim C"),
+            OpsSupportSummary("r1", "VOUCHER", "RESOLVED", "Phim A"),
+        )
+        val openState = summarizeCustomerSupportInbox(singleOpen)
+        assertTrue(openState.hasOpen)
+        assertFalse(openState.hasWaitingReply)
+        assertEquals(1, openState.openCount)
+        assertEquals("r3", openState.priorityTicketId)
+        assertEquals("ACCESSIBILITY", openState.priorityType)
+
+        val waitingTakesPriority = listOf(
+            OpsSupportSummary("r3", "ACCESSIBILITY", "ASSIGNED", "Phim C"),
+            OpsSupportSummary("r4", "LOST_ITEM", "WAITING_CUSTOMER", "Phim D", seatCode = "B5"),
+        )
+        val waitingState = summarizeCustomerSupportInbox(waitingTakesPriority)
+        assertTrue(waitingState.hasOpen)
+        assertTrue(waitingState.hasWaitingReply)
+        assertEquals(2, waitingState.openCount)
+        assertEquals(1, waitingState.waitingReplyCount)
+        assertEquals("r4", waitingState.priorityTicketId)
+        assertEquals("LOST_ITEM", waitingState.priorityType)
+        assertEquals("B5", waitingState.prioritySeatCode)
+
+        val multiWaiting = listOf(
+            OpsSupportSummary("r4", "LOST_ITEM", "WAITING_CUSTOMER", "Phim D"),
+            OpsSupportSummary("r5", "VOUCHER", "WAITING_CUSTOMER", "Phim E"),
+        )
+        val multiState = summarizeCustomerSupportInbox(multiWaiting)
+        assertEquals(2, multiState.waitingReplyCount)
+        assertEquals(null, multiState.priorityTicketId)
     }
 }

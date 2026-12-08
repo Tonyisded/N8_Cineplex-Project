@@ -151,6 +151,7 @@ fun TicketsScreen(
     onSupport: ((SupportEntry) -> Unit)? = null,
     operations: OperationsRepository? = null,
     supportRefreshTick: Int = 0,
+    supportSummary: SupportBannerState = SupportBannerState(),
 ) {
     if (state == null) { Column(Modifier.padding(24.dp)) { Text("Vé thật cần kết nối tài khoản máy chủ."); TextButton(vm::back) { Text("Quay lại") } }; return }
     if (state.paymentOrderId != null) { PaymentScreen(vm, state, onSupport = onSupport); return }
@@ -165,6 +166,10 @@ fun TicketsScreen(
         }
     }
     val openSupportCount = remember(supportOrders) { supportOrders.sumOf { it.openRequests.size } }
+    val effectiveSupportSummary = remember(supportSummary, openSupportCount) {
+        if (supportSummary.openCount >= openSupportCount) supportSummary
+        else supportSummary.copy(openCount = openSupportCount)
+    }
     val expiredWithPayment = remember(supportOrders, pendingOrders) {
         val pendingIds = pendingOrders.map { it.id }.toSet()
         supportOrders.filter { it.status == "EXPIRED" && it.hasPaymentIntent && it.id !in pendingIds }
@@ -183,6 +188,13 @@ fun TicketsScreen(
                 }
             },
             actions = {
+                if (onSupport != null && selected == null) {
+                    SupportHeaderButton(
+                        summary = effectiveSupportSummary,
+                        onClick = { onSupport(SupportEntry()) },
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
                 TextButton({
                     manualSupportRefresh += 1
                     if (selected == null) state.load() else state.openTicket(selected.id)
@@ -194,11 +206,6 @@ fun TicketsScreen(
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (state.error.isNotBlank()) Text(state.error, color = C.Error)
             if (state.refreshError.isNotBlank()) Text(state.refreshError, color = C.Muted, style = MaterialTheme.typography.bodySmall)
-            if (onSupport != null && selected == null) {
-                OutlinedButton({ onSupport(SupportEntry()) }, Modifier.fillMaxWidth()) {
-                    Text(if (openSupportCount > 0) "Hộp hỗ trợ ($openSupportCount đang mở)" else "Hộp hỗ trợ")
-                }
-            }
             if (selected == null) {
                 Surface(shape = RoundedCornerShape(24.dp), color = C.Primary) {
                     Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(C.Primary, Color(0xFF4F182C)))).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

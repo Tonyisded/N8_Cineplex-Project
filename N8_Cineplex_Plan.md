@@ -1,5 +1,28 @@
 # N8 Cineplex — Master Plan
 
+## Nút Hỗ trợ trên thanh tiêu đề, Thanh nhắc thông minh tại Trang chủ và phát hành v1.19 (2026-12-08)
+
+<!-- SUPPORT_HEADER_BANNER_V119_20261208 -->
+Mở rộng điểm truy cập **Hộp hỗ trợ** ra các màn hình chính của khách hàng (kết hợp **Phương án 1 + Phương án 3**, bỏ nút trùng lặp ở tab Tài khoản) và triển khai APK `v1.19 (versionCode 20)` trực tiếp lên VPS `18.143.100.43` (chưa phát hành GitHub Release):
+
+1. **Nút `Hỗ trợ` trên thanh đầu trang (`CineplexIcon.kt`, `SupportScreen.kt`, `HomeScreen.kt`, `VoucherScreen.kt`, `TicketsScreen.kt`):** Thêm icon `"support"` và nút pill `SupportHeaderButton` đặt thống nhất ở góc trên bên phải của **Trang chủ**, **Khám phá**, **Voucher** và **Vé của tôi**, hiển thị badge số yêu cầu đang mở (nhấn màu đỏ khi có phản hồi chờ khách trả lời). Tab **Tài khoản** giữ gọn, không chèn thêm nút hỗ trợ.
+2. **Thanh nhắc thông minh realtime tại Trang chủ (`MainActivity.kt`, `SupportUxRules.kt`, `SupportScreen.kt`, `HomeScreen.kt`):** Đồng bộ trạng thái hộp thư hỗ trợ qua REST + Socket.IO `watchSupportInbox` + `ON_RESUME`. Ẩn hoàn toàn khi không có ticket mở; tự hiện `HomeSupportReminderBanner` ngay dưới ô tìm kiếm khi có yêu cầu đang mở (ưu tiên `WAITING_CUSTOMER` và thông báo đồ thất lạc tại ghế), bấm 1 chạm nhảy thẳng vào đúng cuộc trò chuyện hoặc danh sách hộp hỗ trợ.
+3. **Kiểm chứng & triển khai:** Android nâng `versionCode = 20`, `versionName = "1.19"`, đạt `116/116` unit test (bổ sung test `summarizeCustomerSupportInbox` trong `SupportFlowTest.kt`), `assembleDebug`, `assembleDebugAndroidTest` và `lintDebug`; SHA-256 của `N8-Cineplex-v20-6b83979e1ea6646e.apk` là `6b83979e1ea6646e502c4a95a57d7f6feb0a0e59fa1f0a1c49ad1fa4910e1efe`. Đẩy trực tiếp lên VPS `18.143.100.43`, nâng `ANDROID_MIN_VERSION_CODE=20`, reload Nginx và kiểm chứng sống (`v19 -> 426`, `v20 -> 200`, tải công khai khớp SHA-256).
+
+## Nâng cấp Hỗ trợ khách hàng, Chat Realtime (`/support`), Kênh nội bộ Staff ↔ Admin & UX ngữ cảnh — v1.18 (2026-12-08)
+
+<!-- SUPPORT_REALTIME_UX_V118_20261208 -->
+Hoàn thiện và nâng cấp luồng Support Ticket (thực thi trên nền khối Staff/Admin PR #38/#39 và các bản `v1.15`–`v1.17`), phát hành `v1.18 (versionCode 19)` lên VPS `18.143.100.43` và GitHub Release `v1.18` (commit `903fd87`):
+
+1. **Database:** Migration additive `20261208120000_support_internal_messages` thêm cột `support_messages.is_internal BOOLEAN NOT NULL DEFAULT false` (không thêm bảng mới).
+2. **Backend (`support.gateway.ts`, `support-scope.ts`, `support.service.ts`, `operations.controller.ts`, `operations.service.ts`, `payments.service.ts`, `payment-events.ts`, `fcm.controller.ts`, `support-notifications.ts`):**
+   - Socket.IO namespace `/support` riêng cho `CUSTOMER`/`STAFF`/`ADMIN` (không ảnh hưởng `BookingGateway` `/`), cách ly tuyệt đối room `:internal` khỏi khách hàng và giữ `SERVICE_FEEDBACK` ẩn (`404`) với Staff.
+   - Điều kiện mở `REFUND`: chỉ cho gửi khi lệnh hoàn chưa `SUCCEEDED` và đã qua `>= 60 giây`; Staff & Admin đều xem được ticket tài chính.
+   - Tự động `RESOLVED` tức thì thông qua `PaymentLifecycleEvents` khi phát vé hoặc hoàn tiền `SUCCEEDED` / Admin xử lý xong giao dịch, kèm thông báo email/push và cập nhật realtime.
+   - `POST /support/:id/resend-ticket` gửi lại email vé và tự chuyển `RESOLVED` ngay khi thành công (báo rõ lỗi khi thất bại); `POST /support/:id/check-payment` cho Staff & Admin kiểm tra PayOS trong ticket; `GET /support/orders` giữ lại đơn `EXPIRED` gần đây đã tạo QR PayOS; hành động `RETURN_TO_STAFF` cho Admin trả ticket tài chính về Staff; khách hàng được tự đóng (`CLOSE`) ở mọi trạng thái chưa đóng; `orderView` cho Admin trả thêm `resumable` & `accountMasked`; mở FCM push cho `STAFF`.
+3. **Android (`SupportSocketClient.kt`, `SupportUxRules.kt`, `SupportScreen.kt`, `TicketsScreen.kt`, `LiveCommerceScreen.kt`, `OperationsScreen.kt`, `OperationsApi.kt`, `TicketsApi.kt`, `MainActivity.kt`):** Giao diện bong bóng chat 2 phía realtime, chuyển nhanh **Chat với khách ↔ Nội bộ (Staff ↔ Admin)**, nút **Chi tiếp (PayOS)** / **Đã hoàn ngân hàng** ngay trong ticket Admin, nút **Đóng yêu cầu** luôn bật cho khách hàng, cùng bộ thẻ 1 chạm đúng ngữ cảnh (`VOUCHER`, `PAYMENT_NO_TICKET`, `REFUND` theo ngưỡng 60 giây, `ACCESSIBILITY` trước giờ chiếu, `TICKET_EMAIL`, `LOST_ITEM` + banner nhặt đồ & `SERVICE_FEEDBACK` sau giờ chiếu).
+4. **Kiểm chứng & triển khai VPS:** Backend đạt `prisma:validate`, `build`, `typecheck`, `format:check` và `180/180` unit test (`support-realtime.test.mjs`, `operations.test.mjs`); Android đạt `115/115` unit test, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug`, SHA-256 APK `v1.18` là `d8ae81e5818c6087549a38adc8efa8a86fd75b1616d1a5956b99ea2708ac16d3`. Trên VPS đã sao lưu DB (`137` mục `pg_restore`), chạy migration additive, deploy overlay giữ nguyên `4/4` file VPS-only, khớp `9/9` SHA-256 JS runtime, xác nhận `v18 -> 426`, `v19 -> 200`, tải công khai khớp SHA-256 và bắt tay Socket.IO `/support` trả `AUTH_REQUIRED`.
+
 ## Bản vá v1.14 (versionCode 15): sửa chuẩn `<<C` cuối dòng 1 MRZ CCCD Việt Nam trên cả Backend và Android (2026-12-06)
 
 <!-- CCCD_VN_OPT1_CHECKDIGIT_V114_20261206 -->

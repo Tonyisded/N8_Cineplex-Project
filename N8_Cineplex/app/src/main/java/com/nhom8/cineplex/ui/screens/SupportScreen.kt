@@ -27,6 +27,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nhom8.cineplex.data.*
 import com.nhom8.cineplex.model.Role
+import com.nhom8.cineplex.ui.components.CineplexIcon
 import com.nhom8.cineplex.ui.theme.CineplexColors as C
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -38,6 +39,127 @@ data class SupportEntry(
     val type: String? = null,
     val threadId: String? = null,
 )
+
+@Composable
+fun SupportHeaderButton(
+    summary: SupportBannerState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val urgent = summary.hasWaitingReply
+    val badgeCount = if (urgent) summary.waitingReplyCount else summary.openCount
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (urgent) Color(0xFFFFF0F4) else C.Surface,
+        border = BorderStroke(1.dp, if (urgent) C.Primary else Color(0xFFE4D8DF)),
+        modifier = modifier.heightIn(min = 38.dp).testTag("header-support-btn"),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CineplexIcon("support", Modifier.size(18.dp), color = C.Primary)
+            Text(
+                "Hỗ trợ",
+                color = C.Primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (badgeCount > 0) {
+                Surface(
+                    color = if (urgent) C.Error else C.Primary,
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("header-support-badge"),
+                ) {
+                    Text(
+                        if (badgeCount > 9) "9+" else badgeCount.toString(),
+                        Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeSupportReminderBanner(
+    summary: SupportBannerState,
+    onOpen: (SupportEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!summary.hasOpen) return
+    val urgent = summary.hasWaitingReply
+    val targetEntry = summary.priorityTicketId?.let { SupportEntry(threadId = it) } ?: SupportEntry()
+    val title = when {
+        urgent && summary.waitingReplyCount == 1 && summary.priorityType == "LOST_ITEM" ->
+            summary.prioritySeatCode?.let { "Rạp cập nhật đồ thất lạc tại ghế $it" }
+                ?: "Rạp có phản hồi về đồ thất lạc"
+        urgent && summary.waitingReplyCount == 1 ->
+            "${summary.priorityType?.let(::supportLabel) ?: "Yêu cầu hỗ trợ"} · Chờ bạn trả lời"
+        urgent ->
+            "Bạn có ${summary.waitingReplyCount} yêu cầu hỗ trợ chờ trả lời"
+        summary.openCount == 1 ->
+            "Đang hỗ trợ: ${summary.priorityType?.let(::supportLabel) ?: "1 yêu cầu đang mở"}"
+        else ->
+            "Bạn có ${summary.openCount} yêu cầu hỗ trợ đang mở"
+    }
+    val subtitle = if (urgent) {
+        "Nhân viên rạp vừa nhắn tin cho bạn. Nhấn để mở cuộc trò chuyện ngay."
+    } else {
+        "Nhấn để xem tiến độ hoặc nhắn tin trực tiếp với nhân viên rạp."
+    }
+    Surface(
+        onClick = { onOpen(targetEntry) },
+        shape = RoundedCornerShape(16.dp),
+        color = if (urgent) Color(0xFFFFF4F7) else Color(0xFFFAF6F8),
+        border = BorderStroke(if (urgent) 1.5.dp else 1.dp, if (urgent) C.Primary else Color(0xFFE4D8DF)),
+        modifier = modifier.fillMaxWidth().testTag("home-support-banner"),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                color = if (urgent) C.Primary else Color(0xFFF2E5EA),
+                shape = CircleShape,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    CineplexIcon("support", Modifier.size(18.dp), color = if (urgent) Color.White else C.Primary)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    color = if (urgent) C.Primary else C.Text,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(subtitle, color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Surface(
+                color = if (urgent) C.Primary else Color(0xFFF3E8ED),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(
+                    if (urgent) "Trả lời ›" else "Mở ›",
+                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = if (urgent) Color.White else C.Primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
 
 internal fun supportLabel(type: String): String = when (type) {
     "REFUND" -> "Hoàn tiền chưa về hoặc bị lỗi"

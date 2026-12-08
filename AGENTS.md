@@ -1,5 +1,28 @@
 # AGENTS.md — N8 Cineplex
 
+## Nút Hỗ trợ trên thanh tiêu đề, Thanh nhắc thông minh tại Trang chủ và phát hành v1.19 (2026-12-08)
+
+<!-- SUPPORT_HEADER_BANNER_V119_20261208 -->
+Đưa điểm vào **Hộp hỗ trợ** ra vị trí dễ thấy trên mọi màn hình chính của khách hàng (kết hợp **Phương án 1 + Phương án 3**, không thêm nút trùng lặp ở tab Tài khoản) và cập nhật APK `v1.19 (versionCode 20)` trực tiếp lên VPS `18.143.100.43` (chưa tạo GitHub Release):
+
+1. **Nút `Hỗ trợ` đồng bộ trên thanh tiêu đề (`CineplexIcon.kt`, `SupportScreen.kt`, `HomeScreen.kt`, `VoucherScreen.kt`, `TicketsScreen.kt`):** Bổ sung icon `"support"` vẽ bằng Canvas thuần trong `CineplexIcon`, tạo component dùng chung `SupportHeaderButton` hiển thị ở góc trên bên phải của **Trang chủ**, **Khám phá**, **Voucher** và **Vé của tôi** kèm badge số yêu cầu đang mở (đổi màu nhấn đỏ khi có tin đang chờ khách trả lời). Giữ nguyên tab **Tài khoản** gọn sạch không thêm nút trùng lặp.
+2. **Thanh nhắc thông minh realtime tại Trang chủ (`MainActivity.kt`, `SupportUxRules.kt`, `SupportScreen.kt`, `HomeScreen.kt`):** `CineplexApp` theo dõi danh sách yêu cầu của khách qua `GET /api/v1/support` và đồng bộ realtime qua Socket.IO `watchSupportInbox` + `ON_RESUME`. Khi khách không có ticket mở thì ẩn hoàn toàn; khi có ticket đang mở (ưu tiên cao nhất là trạng thái `WAITING_CUSTOMER` hoặc báo đồ thất lạc tại ghế), `HomeSupportReminderBanner` hiện gọn ngay dưới ô tìm kiếm và nhấn 1 chạm nhảy thẳng vào đúng cuộc trò chuyện (nếu có 1 ticket ưu tiên) hoặc mở hộp hỗ trợ.
+3. **Kiểm chứng & triển khai VPS:** Android nâng `versionCode = 20`, `versionName = "1.19"` (`build.gradle.kts`), bổ sung test tổng hợp trạng thái banner trong `SupportFlowTest.kt`, đạt `116/116` unit test, `assembleDebug`, `assembleDebugAndroidTest` và `lintDebug`; SHA-256 APK `N8-Cineplex-v20-6b83979e1ea6646e.apk` là `6b83979e1ea6646e502c4a95a57d7f6feb0a0e59fa1f0a1c49ad1fa4910e1efe`. Đẩy trực tiếp lên `/opt/n8-cineplex-releases/android/` trên VPS `18.143.100.43`, nâng `ANDROID_MIN_VERSION_CODE=20`, `ANDROID_LATEST_VERSION_CODE=20`, reload Nginx và kiểm chứng sống (`v19 -> 426`, `v20 -> 200`, tải công khai khớp SHA-256).
+
+## Nâng cấp Hỗ trợ khách hàng, Chat Realtime (`/support`), Kênh nội bộ Staff ↔ Admin & UX ngữ cảnh — v1.18 (2026-12-08)
+
+<!-- SUPPORT_REALTIME_UX_V118_20261208 -->
+Hoàn thiện toàn diện hệ thống Support Ticket trên cả Backend và Android (commit `903fd87`, tag & GitHub Release `v1.18`, `versionCode 19`, deploy lên VPS `18.143.100.43`):
+
+1. **Database (additive, không thêm bảng mới):** Migration `20261208120000_support_internal_messages` thêm cột `support_messages.is_internal BOOLEAN NOT NULL DEFAULT false`.
+2. **Backend (`support.gateway.ts`, `support-scope.ts`, `support.service.ts`, `operations.controller.ts`, `operations.service.ts`, `payments.service.ts`, `payment-events.ts`, `fcm.controller.ts`, `support-notifications.ts`):**
+   - Gateway Socket.IO riêng trên namespace `/support` (giữ nguyên `BookingGateway` `/` chỉ cho `CUSTOMER`), xác thực JWT cho cả `CUSTOMER`/`STAFF`/`ADMIN`, tách room `:internal` để tin nhắn nội bộ tuyệt đối không rò rỉ xuống khách hàng và phát gộp multi-room chống lặp tin.
+   - Luật `REFUND` mới: chỉ mở ticket hoàn tiền khi có lệnh hoàn **chưa `SUCCEEDED`** và đã qua **tối thiểu 60 giây (`>= 60_000 ms`)**; cả Staff & Admin đều thấy ticket tài chính (`SERVICE_FEEDBACK` vẫn ẩn `404` với Staff).
+   - Tự động `RESOLVED` tức thì qua `PaymentLifecycleEvents` khi phát vé, hoàn tiền đạt `SUCCEEDED` hoặc Admin xử lý xong giao dịch (giữ `@Interval(15000)` dự phòng), đồng thời gửi push/email ngay.
+   - `POST /api/v1/support/:id/resend-ticket` gửi lại email vé → thành công tự chuyển `RESOLVED` ngay lập tức, lỗi trả rõ lý do và giữ mở; `POST /api/v1/support/:id/check-payment` cho cả Staff & Admin đối soát PayOS ngay trong ticket; `GET /api/v1/support/orders` trả kèm đơn `EXPIRED` gần đây đã mở QR PayOS và các yêu cầu đang mở; hành động `RETURN_TO_STAFF` để Admin trả ticket tài chính về Staff sau khi nhắn nội bộ; khách hàng được tự bấm `CLOSE` ở mọi trạng thái chưa đóng; `orderView` cho Admin trả thêm `resumable` và `accountMasked`; mở đăng ký FCM push cho `STAFF`.
+3. **Android (`SupportSocketClient.kt`, `SupportUxRules.kt`, `SupportScreen.kt`, `TicketsScreen.kt`, `LiveCommerceScreen.kt`, `OperationsScreen.kt`, `OperationsApi.kt`, `TicketsApi.kt`, `MainActivity.kt`):** Giao diện bong bóng chat 2 phía realtime (tự cuộn tin mới, khung nhập ghim đáy), bộ chuyển **Chat với khách ↔ Nội bộ (Staff ↔ Admin)**, nút **Chi tiếp (PayOS)** / **Xác nhận đã hoàn ngân hàng** cho Admin ngay trong ticket, nút **Đóng yêu cầu** luôn sẵn sàng cho khách, cùng bộ thẻ 1 chạm đúng ngữ cảnh (`VOUCHER` dưới ô voucher, `PAYMENT_NO_TICKET` ở màn thanh toán + đơn chờ/hết hạn có QR, `REFUND` đếm chờ `< 60s` & cảnh báo `>= 60s`, `ACCESSIBILITY` trước giờ chiếu, `TICKET_EMAIL`, `LOST_ITEM` + banner xanh nhặt đồ & `SERVICE_FEEDBACK` sau giờ chiếu).
+4. **Kiểm chứng & triển khai:** Backend đạt `prisma:validate`, `build`, `typecheck`, `format:check` và `180/180` unit test (gồm `support-realtime.test.mjs` kiểm thử Socket.IO `/support` & `/` thật); Android đạt `115/115` unit test (`SupportFlowTest.kt`), `assembleDebug`, `assembleDebugAndroidTest` và `lintDebug`. Trên VPS `18.143.100.43` đã sao lưu DB (`137` mục `pg_restore`), chạy migration additive, deploy overlay giữ nguyên `4/4` file VPS-only (`config.js`, `config.proxy-base.js`, `crawler/crawler.service.js`, `crawler/smoke.js`), khớp `9/9` SHA-256 JS runtime, xác nhận HTTPS `/health`, `/app/version`, `426/200`, tải công khai APK `v1.18` (`d8ae81e5818c6087549a38adc8efa8a86fd75b1616d1a5956b99ea2708ac16d3`) và bắt tay Socket.IO `/support` (`AUTH_REQUIRED`).
+
 ## Nâng cấp Khám phá gợi ý phim theo thể loại, đánh giá & bình luận khán giả từ MoMo Cinema và phát hành v1.15 (2026-12-06)
 
 <!-- DISCOVER_GENRE_REVIEWS_V115_20261206 -->
@@ -2160,7 +2183,7 @@ C?c l?i test/command ban ??u ???c gi? trong ledger: fixture thi?u field/quoting/
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **N8_Cineplex-Project** (7453 symbols, 20697 relationships, 618 execution flows).
+This project is indexed by GitNexus as **N8_Cineplex-Project** (10574 symbols, 26636 relationships, 628 execution flows).
 
 > Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 
