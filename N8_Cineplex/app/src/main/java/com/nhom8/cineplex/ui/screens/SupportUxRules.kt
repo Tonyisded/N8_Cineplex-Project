@@ -1,12 +1,42 @@
 package com.nhom8.cineplex.ui.screens
 
 import com.nhom8.cineplex.data.OpsSupportMessage
+import com.nhom8.cineplex.data.OpsSupportSummary
 import com.nhom8.cineplex.data.ServerRefund
 import com.nhom8.cineplex.data.ServerTicket
 import com.nhom8.cineplex.data.isoMillis
 import com.nhom8.cineplex.model.Role
 
 const val REFUND_SUPPORT_DELAY_MS = 60_000L
+
+data class SupportBannerState(
+    val openCount: Int = 0,
+    val waitingReplyCount: Int = 0,
+    val priorityTicketId: String? = null,
+    val priorityType: String? = null,
+    val prioritySeatCode: String? = null,
+) {
+    val hasOpen: Boolean get() = openCount > 0
+    val hasWaitingReply: Boolean get() = waitingReplyCount > 0
+}
+
+fun summarizeCustomerSupportInbox(items: List<OpsSupportSummary>): SupportBannerState {
+    val open = items.filter { it.status !in listOf("RESOLVED", "CLOSED") }
+    if (open.isEmpty()) return SupportBannerState()
+    val waiting = open.filter { it.status == "WAITING_CUSTOMER" }
+    val focus = when {
+        waiting.size == 1 -> waiting.first()
+        waiting.isEmpty() && open.size == 1 -> open.first()
+        else -> null
+    }
+    return SupportBannerState(
+        openCount = open.size,
+        waitingReplyCount = waiting.size,
+        priorityTicketId = focus?.id,
+        priorityType = focus?.type,
+        prioritySeatCode = focus?.seatCode,
+    )
+}
 
 enum class RefundSupportUiState {
     NONE,
