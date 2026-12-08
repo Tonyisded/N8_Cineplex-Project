@@ -112,6 +112,22 @@ data class DiscoverCatalog(
     val genres: List<DiscoverGenreGroup>,
 )
 
+data class RecommendedMovieItem(
+    val item: DiscoverMovieItem,
+    val hotScore: Double = 0.0,
+    val soldSeats14d: Int = 0,
+) {
+    val movie: Movie get() = item.movie
+}
+
+data class PersonalizedRecommendations(
+    val businessDate: String,
+    val serverTime: String,
+    val eligible: Boolean,
+    val totalWatchedMovies: Int,
+    val movies: List<RecommendedMovieItem>,
+)
+
 val classifiedAgeRatings = setOf("P", "K", "T13", "T16", "T18")
 sealed interface LoginResult {
     data class Success(val session: Session) : LoginResult

@@ -313,4 +313,54 @@ class DiscoverViewModelTest {
         assertEquals(Screen.HOME, vm.screen)
         assertFalse(vm.discover)
     }
+
+    @Test fun discoverExcludesComingSoonAndArchiveMovies() = runTest(dispatcher) {
+        val base = sampleDiscover()
+        val soonMovie = MockMovies.all[2].copy(id = "soon-1", name = "Phim Sắp Chiếu", genre = "Hoạt hình", soon = true)
+        val archiveMovie = MockMovies.all[3].copy(id = "arch-1", name = "Phim Đã Chiếu", genre = "Tài liệu", soon = false)
+        val mixed = base.copy(
+            genres = base.genres + listOf(
+                DiscoverGenreGroup(
+                    key = "hoat-hinh",
+                    label = "Hoạt hình",
+                    movieCount = 1,
+                    ratedCount = 0,
+                    movies = listOf(
+                        DiscoverMovieItem(
+                            movie = soonMovie,
+                            genres = listOf("Hoạt hình"),
+                            availability = "COMING_SOON",
+                            upcomingShowtimeCount = 0,
+                        ),
+                    ),
+                ),
+                DiscoverGenreGroup(
+                    key = "tai-lieu",
+                    label = "Tài liệu",
+                    movieCount = 1,
+                    ratedCount = 1,
+                    movies = listOf(
+                        DiscoverMovieItem(
+                            movie = archiveMovie,
+                            genres = listOf("Tài liệu"),
+                            availability = "ARCHIVE",
+                            upcomingShowtimeCount = 0,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val catalog = DiscoverFakeCatalog(mixed)
+        val vm = CineplexViewModel(MockAccountAdapter(MockAccountRepository()), catalog, { "2026-12-06" }, { 0L })
+        vm.update(AuthForm(email = "user@cineplex.test", password = "123456"))
+        vm.submit()
+        advanceUntilIdle()
+
+        vm.openDiscover()
+        advanceUntilIdle()
+        assertEquals(listOf("Tất cả", "Hài", "Kinh dị"), vm.discoverGenres)
+        assertEquals(2, vm.filteredDiscoverSections.size)
+        assertTrue(vm.filteredDiscoverSections.flatMap { it.movies }.all { it.availability == "NOW_SHOWING" })
+        assertFalse(vm.genreFilteredMovies.any { it.id == "soon-1" || it.id == "arch-1" })
+    }
 }
