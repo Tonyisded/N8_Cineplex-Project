@@ -7,12 +7,15 @@ import com.nhom8.cineplex.model.DiscoverMovieItem
 import com.nhom8.cineplex.model.EditorialReview
 import com.nhom8.cineplex.model.Movie
 import com.nhom8.cineplex.model.MovieReview
+import com.nhom8.cineplex.model.PersonalizedRecommendations
+import com.nhom8.cineplex.model.RecommendedMovieItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.text.Normalizer
@@ -236,6 +239,96 @@ fun matchesMovieQuery(movie: Movie, query: String): Boolean {
     )
 }
 
+@Serializable data class RecommendedMovieDto(
+    val id: String,
+    val title: String,
+    val originalTitle: String? = null,
+    val posterUrl: String? = null,
+    val durationMinutes: Int = 0,
+    val synopsis: String? = null,
+    val ageRating: String = "NO",
+    val genre: String? = null,
+    val genres: List<String> = emptyList(),
+    val language: String? = null,
+    val sourceUrl: String = "",
+    val releaseDate: String? = null,
+    val director: String? = null,
+    val cast: String? = null,
+    val trailerYoutubeId: String? = null,
+    val availability: String = "NOW_SHOWING",
+    val upcomingShowtimeCount: Int = 0,
+    val nextShowtimeAt: String? = null,
+    val ratingScore: Double? = null,
+    val ratingCount: Int = 0,
+    val verifiedRatingCount: Int = 0,
+    val ratingSource: String? = null,
+    val ratingSourceUrl: String? = null,
+    val ratingTags: List<String> = emptyList(),
+    val recommendationScore: Double = 0.0,
+    val recommendationBadge: String? = null,
+    val featuredReviews: List<MovieReview> = emptyList(),
+    val totalReviews: Int = 0,
+    val editorialReview: EditorialReview? = null,
+    val hotScore: Double = 0.0,
+    val soldSeats14d: Int = 0,
+) {
+    fun toDomain() = RecommendedMovieItem(
+        item = DiscoverMovieDto(
+            id = id,
+            title = title,
+            originalTitle = originalTitle,
+            posterUrl = posterUrl,
+            durationMinutes = durationMinutes,
+            synopsis = synopsis,
+            ageRating = ageRating,
+            genre = genre,
+            genres = genres,
+            language = language,
+            sourceUrl = sourceUrl,
+            releaseDate = releaseDate,
+            director = director,
+            cast = cast,
+            trailerYoutubeId = trailerYoutubeId,
+            availability = availability,
+            upcomingShowtimeCount = upcomingShowtimeCount,
+            nextShowtimeAt = nextShowtimeAt,
+            ratingScore = ratingScore,
+            ratingCount = ratingCount,
+            verifiedRatingCount = verifiedRatingCount,
+            ratingSource = ratingSource,
+            ratingSourceUrl = ratingSourceUrl,
+            ratingTags = ratingTags,
+            recommendationScore = recommendationScore,
+            recommendationBadge = recommendationBadge,
+            featuredReviews = featuredReviews,
+            totalReviews = totalReviews,
+            editorialReview = editorialReview,
+        ).toItem(),
+        hotScore = hotScore,
+        soldSeats14d = soldSeats14d,
+    )
+}
+
+@Serializable data class PersonalizedRecommendationsResponse(
+    val businessDate: String,
+    val serverTime: String,
+    val eligible: Boolean = false,
+    val totalWatchedMovies: Int = 0,
+    val movies: List<RecommendedMovieDto> = emptyList(),
+) {
+    fun toDomain() = PersonalizedRecommendations(
+        businessDate = businessDate,
+        serverTime = serverTime,
+        eligible = eligible,
+        totalWatchedMovies = totalWatchedMovies,
+        movies = movies
+            .map { it.toDomain() }
+            .filter { it.item.availability == "NOW_SHOWING" }
+            .distinctBy { it.movie.id }
+            .take(5),
+    )
+}
+
 @Serializable data class CatalogDatesResponse(val businessDate: String, val dates: List<String>)
 @Serializable data class MoviesResponse(val businessDate: String, val items: List<MovieDto>, val serverTime: String)
 @Serializable data class ComingSoonResponse(val businessDate: String, val items: List<MovieDto>, val serverTime: String)
@@ -249,6 +342,7 @@ interface CatalogRepository {
     suspend fun movies(date: String): CatalogDay
     suspend fun comingSoon(): List<Movie>
     suspend fun discover(): DiscoverCatalog? = null
+    suspend fun recommendations(): PersonalizedRecommendations? = null
     suspend fun movie(id: String): Movie
     suspend fun showtime(id: String): ShowtimeResponse
     suspend fun showtimes(id: String, date: String): ShowtimesResponse
@@ -258,11 +352,12 @@ interface CatalogApi {
     @GET("movies") suspend fun movies(@Query("date") date: String): MoviesResponse
     @GET("movies/coming-soon") suspend fun comingSoon(): ComingSoonResponse
     @GET("movies/discover") suspend fun discover(): DiscoverResponse
+    @GET("me/recommendations") suspend fun recommendations(@Header("Authorization") auth: String): PersonalizedRecommendationsResponse
     @GET("movies/{id}") suspend fun movie(@Path("id") id: String): MovieDto
     @GET("showtimes/{id}") suspend fun showtime(@Path("id") id: String): ShowtimeResponse
     @GET("movies/{id}/showtimes") suspend fun showtimes(@Path("id") id: String, @Query("date") date: String): ShowtimesResponse
 }
-class ApiCatalogRepository : CatalogRepository {
+class ApiCatalogRepository(private val account: ApiAccountRepository? = null) : CatalogRepository {
     private val api = Retrofit.Builder().baseUrl(BuildConfig.API_BASE_URL)
         .client(cineplexHttpClient())
         .addConverterFactory(Json { ignoreUnknownKeys = true }.asConverterFactory("application/json".toMediaType())).build().create(CatalogApi::class.java)
@@ -289,6 +384,13 @@ class ApiCatalogRepository : CatalogRepository {
         calendarDateMillis(r.businessDate)
         isoMillis(r.serverTime)
         return r.toCatalog()
+    }
+    override suspend fun recommendations(): PersonalizedRecommendations? {
+        val authAccount = account ?: return null
+        val r = authAccount.withAuthorization { api.recommendations(it) }
+        calendarDateMillis(r.businessDate)
+        isoMillis(r.serverTime)
+        return r.toDomain()
     }
     override suspend fun movie(id: String) = api.movie(id).movie().also { check(it.id == id) }
     override suspend fun showtime(id: String): ShowtimeResponse {

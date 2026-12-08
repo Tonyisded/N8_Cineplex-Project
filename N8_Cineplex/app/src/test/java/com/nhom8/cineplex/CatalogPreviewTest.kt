@@ -68,7 +68,7 @@ class CatalogPreviewTest {
         vm.openTrailer(film); assertNotNull(vm.trailer); vm.back(); assertNull(vm.trailer)
         vm.openTrailer(film); vm.logout(); advanceUntilIdle(); assertNull(vm.trailer); assertTrue(vm.catalogShowtimes.isEmpty())
     }
-    @Test fun discoverFiltersCurrentAndUpcomingCatalogByGenreWithoutChangingCatalogApi() = runTest(dispatcher) {
+    @Test fun discoverFiltersNowShowingCatalogByGenreAndExcludesUpcoming() = runTest(dispatcher) {
         val action = MockMovies.all[0].copy(id = "action", name = "Action film", age = "P", genre = "Hành động · Viễn tưởng")
         val drama = MockMovies.all[1].copy(id = "drama", name = "Drama film", age = "P", genre = "Chính kịch")
         val upcoming = MockMovies.all[2].copy(id = "upcoming", name = "Upcoming film", age = "P", genre = "Chính kịch", soon = true)
@@ -86,9 +86,9 @@ class CatalogPreviewTest {
         vm.selectTimeWindow(6)
         vm.openDiscover(); advanceUntilIdle()
         assertEquals(listOf("Tất cả", "Chính kịch", "Hành động", "Viễn tưởng"), vm.discoverGenres)
-        assertEquals(setOf("action", "drama", "upcoming"), vm.genreFilteredMovies.map { it.id }.toSet())
+        assertEquals(setOf("action", "drama"), vm.genreFilteredMovies.map { it.id }.toSet())
         vm.selectGenre("Chính kịch")
-        assertEquals(setOf("drama", "upcoming"), vm.genreFilteredMovies.map { it.id }.toSet())
+        assertEquals(setOf("drama"), vm.genreFilteredMovies.map { it.id }.toSet())
         vm.selectGenre("Hành động")
         assertEquals(listOf("action"), vm.genreFilteredMovies.map { it.id })
     }

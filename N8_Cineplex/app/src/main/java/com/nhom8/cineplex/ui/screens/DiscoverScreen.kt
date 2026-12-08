@@ -37,7 +37,9 @@ internal fun DiscoverHeader(
     val catalog = vm.discoverCatalog
     val countsByGenre = remember(catalog, vm.discoverMovies) {
         if (catalog != null) {
-            catalog.genres.associate { it.label to it.movieCount }
+            catalog.genres.associate { group ->
+                group.label to group.movies.count { it.availability == "NOW_SHOWING" }
+            }
         } else {
             emptyMap()
         }
@@ -46,7 +48,7 @@ internal fun DiscoverHeader(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Khám phá phim đáng xem", style = MaterialTheme.typography.headlineMedium)
             val sourceLine = buildString {
-                append("Gợi ý theo từng thể loại · Nguồn đánh giá: ")
+                append("Phim đang chiếu theo từng thể loại · Nguồn đánh giá: ")
                 append(catalog?.sourceName ?: "MoMo Cinema")
                 formatVietnamDateFromIso(catalog?.syncedAt)?.let { append(" (cập nhật $it)") }
             }
@@ -82,6 +84,19 @@ internal fun LazyListScope.discoverItems(
 ) {
     val sections = vm.filteredDiscoverSections
     val singleGenreMode = vm.selectedGenre != "Tất cả"
+    val showDiscoverRecommendations = !singleGenreMode && vm.query.isBlank() &&
+        vm.recommendations?.eligible == true &&
+        vm.recommendations?.movies?.isNotEmpty() == true
+
+    if (showDiscoverRecommendations) {
+        item(key = "discover-recommendations") {
+            PersonalizedRecommendationsBlock(
+                recommendations = vm.recommendations,
+                vm = vm,
+                testTagPrefix = "discover-rec",
+            )
+        }
+    }
 
     if (vm.discoverLoading && sections.isEmpty()) {
         item(key = "discover-loading") {
@@ -146,7 +161,7 @@ internal fun LazyListScope.discoverItems(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Top phim ${section.label} đáng xem", style = MaterialTheme.typography.titleMedium, color = C.Primary)
                     Text(
-                        "${section.movieCount} phim tại N8 Cineplex · Xếp hạng theo điểm đánh giá & mức độ tin cậy của khán giả",
+                        "${section.movieCount} phim đang chiếu tại N8 Cineplex · Xếp hạng theo điểm đánh giá & mức độ tin cậy của khán giả",
                         style = MaterialTheme.typography.bodySmall,
                         color = C.Muted,
                     )

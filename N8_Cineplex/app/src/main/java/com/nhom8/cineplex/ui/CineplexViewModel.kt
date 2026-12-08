@@ -27,12 +27,15 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     var discoverCatalog by mutableStateOf<DiscoverCatalog?>(null); private set
     var discoverLoading by mutableStateOf(false); private set
     var discoverError by mutableStateOf(""); private set
-    val discoverMovies get() = (movies.filter { it.soon.not() && slotsFor(it.id, filtered = false).isNotEmpty() } + comingSoonMovies).distinctBy { it.id }
+    var recommendations by mutableStateOf<PersonalizedRecommendations?>(null); private set
+    val discoverMovies get() = movies.filter { it.soon.not() && slotsFor(it.id, filtered = false).isNotEmpty() }.distinctBy { it.id }
     val discoverGenres: List<String>
         get() {
             val remote = discoverCatalog
             return if (remote != null) {
-                listOf("Tất cả") + remote.genres.map { it.label }
+                listOf("Tất cả") + remote.genres
+                    .filter { group -> group.movies.any { it.availability == "NOW_SHOWING" } }
+                    .map { it.label }
             } else {
                 listOf("Tất cả") + discoverMovies.flatMap { it.genre.split(Regex("[,·|/]")) }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
             }
@@ -46,14 +49,13 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
                 val grouped = linkedMapOf<String, MutableList<DiscoverMovieItem>>()
                 discoverMovies.forEach { item ->
                     val labels = item.genre.split(Regex("[,·|/]")).map { it.trim() }.filter { it.isNotEmpty() }.distinct().ifEmpty { listOf("Khác") }
-                    val availability = if (item.soon) "COMING_SOON" else "NOW_SHOWING"
                     val wrapped = DiscoverMovieItem(
                         movie = item,
                         genres = labels,
-                        availability = availability,
-                        upcomingShowtimeCount = if (item.soon) 0 else slotsFor(item.id, filtered = false).size,
+                        availability = "NOW_SHOWING",
+                        upcomingShowtimeCount = slotsFor(item.id, filtered = false).size,
                         recommendationScore = item.ratingScore ?: 0.0,
-                        recommendationBadge = if (item.soon) "Sắp khởi chiếu" else "Đang chiếu tại rạp",
+                        recommendationBadge = "Đang chiếu tại rạp",
                         featuredReviews = item.reviews.take(3),
                         totalReviews = maxOf(item.reviewCount, item.reviews.size),
                     )
@@ -72,8 +74,12 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
             return sections
                 .filter { selectedGenre == "Tất cả" || it.label.equals(selectedGenre, ignoreCase = true) }
                 .mapNotNull { section ->
-                    val matched = section.movies.filter { matchesMovieQuery(it.movie, query) }
-                    if (matched.isEmpty()) null else section.copy(movies = matched, movieCount = matched.size)
+                    val matched = section.movies.filter { it.availability == "NOW_SHOWING" && matchesMovieQuery(it.movie, query) }
+                    if (matched.isEmpty()) null else section.copy(
+                        movies = matched,
+                        movieCount = matched.size,
+                        ratedCount = matched.count { it.movie.ratingScore != null && it.movie.ratingCount > 0 },
+                    )
                 }
         }
     val genreFilteredMovies: List<Movie>
@@ -174,6 +180,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
                 session = updated
                 cccdVerifySheet = false
                 cccdVerifyError = ""
+                refreshRecommendations(force = true)
                 val ageText = currentCustomerAge?.let { "$it tuổi" } ?: ""
                 notice = Notice(
                     "Xác thực độ tuổi thành công",
@@ -201,24 +208,31 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     }
     fun openDiscover() {
         if (session?.role == Role.CUSTOMER) {
+            val fromOtherScreen = screen != Screen.HOME
             notice = null
             discover = true
             soon = false
             selectedGenre = "Tất cả"
             screen = Screen.HOME
-            loadComingSoon()
             loadDiscover()
+            refreshRecommendations(force = fromOtherScreen)
         }
     }
     fun openHome() {
         if (session?.role == Role.CUSTOMER) {
+            val fromOtherScreen = screen != Screen.HOME
             notice = null
             discover = false
             selectedGenre = "Tất cả"
             screen = Screen.HOME
+            refreshRecommendations(force = fromOtherScreen)
         }
     }
-    fun selectGenre(genre: String) { if (genre == "Tất cả" || genre in discoverGenres) selectedGenre = genre }
+    fun selectGenre(genre: String) {
+        if (genre == "Tất cả" || discoverGenres.any { it.equals(genre, ignoreCase = true) }) {
+            selectedGenre = discoverGenres.firstOrNull { it.equals(genre, ignoreCase = true) } ?: genre
+        }
+    }
     fun refreshDiscover() { if (session?.role == Role.CUSTOMER && catalog != null) loadDiscover() }
     fun chooseShowtime(id: String) { if (!detailLoading && detailError.isEmpty() && !scheduleChecking) { clearScheduleSelection(); selectedShowtime = scheduleSlots.firstOrNull { it.id == id && canContinue(it) } } }
     fun continueSchedule() {
@@ -322,14 +336,17 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
     private var soonRequest: Job? = null
     private var detailRequest: Job? = null
     private var discoverRequest: Job? = null
+    private var recommendationsRequest: Job? = null
     private var catalogEpoch = 0
     private var soonEpoch = 0
     private var detailEpoch = 0
     private var discoverEpoch = 0
+    private var recommendationsEpoch = 0
     private fun clearCatalog() {
-        catalogEpoch++; soonEpoch++; detailEpoch++; discoverEpoch++; catalogRequest?.cancel(); soonRequest?.cancel(); detailRequest?.cancel(); discoverRequest?.cancel()
-        catalogRequest = null; soonRequest = null; detailRequest = null; discoverRequest = null; movies = emptyList(); showtimes = emptyList(); catalogShowtimes = emptyList(); movie = null; trailer = null; clearScheduleSelection(); timeWindow = 0; serverMillis = 0L; nowMillis = 0L
-        catalogLoading = false; soonLoading = false; detailLoading = false; discoverLoading = false; catalogError = ""; soonError = ""; detailError = ""; discoverError = ""; discoverCatalog = null; catalogDate = ""; availableDates = emptyList(); lastCatalogToday = ""; lastAgeVietnamDate = ""; comingSoonMovies = emptyList()
+        catalogEpoch++; soonEpoch++; detailEpoch++; discoverEpoch++; recommendationsEpoch++
+        catalogRequest?.cancel(); soonRequest?.cancel(); detailRequest?.cancel(); discoverRequest?.cancel(); recommendationsRequest?.cancel()
+        catalogRequest = null; soonRequest = null; detailRequest = null; discoverRequest = null; recommendationsRequest = null; movies = emptyList(); showtimes = emptyList(); catalogShowtimes = emptyList(); movie = null; trailer = null; clearScheduleSelection(); timeWindow = 0; serverMillis = 0L; nowMillis = 0L
+        catalogLoading = false; soonLoading = false; detailLoading = false; discoverLoading = false; catalogError = ""; soonError = ""; detailError = ""; discoverError = ""; discoverCatalog = null; recommendations = null; catalogDate = ""; availableDates = emptyList(); lastCatalogToday = ""; lastAgeVietnamDate = ""; comingSoonMovies = emptyList()
     }
     fun selectCatalogDate(date: String) {
         calendarDateMillis(date)
@@ -379,8 +396,9 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
                 if (epoch == discoverEpoch) {
                     discoverCatalog = result
                     result?.serverTime?.let(::recordClock)
-                    if (selectedGenre != "Tất cả" && selectedGenre !in discoverGenres) {
-                        selectedGenre = "Tất cả"
+                    if (selectedGenre != "Tất cả") {
+                        val matched = discoverGenres.firstOrNull { it.equals(selectedGenre, ignoreCase = true) }
+                        selectedGenre = matched ?: "Tất cả"
                     }
                 }
             } catch (e: CancellationException) { throw e }
@@ -390,6 +408,27 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
                 }
             } finally {
                 if (epoch == discoverEpoch) { discoverLoading = false; discoverRequest = null }
+            }
+        }
+    }
+    fun refreshRecommendations(force: Boolean = true) {
+        val api = catalog ?: return
+        if (session?.role != Role.CUSTOMER) return
+        if (!force && recommendations != null) return
+        if (!force && recommendationsRequest?.isActive == true) return
+        val epoch = ++recommendationsEpoch
+        recommendationsRequest?.cancel()
+        recommendationsRequest = viewModelScope.launch {
+            try {
+                val result = api.recommendations()
+                if (epoch == recommendationsEpoch) {
+                    recommendations = result
+                    result?.serverTime?.let(::recordClock)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Keep home and discover clean if recommendation endpoint fails */ }
+            finally {
+                if (epoch == recommendationsEpoch) { recommendationsRequest = null }
             }
         }
     }
@@ -428,7 +467,7 @@ class CineplexViewModel(private val repository: AccountRepository? = null, priva
         if (value.role == Role.CUSTOMER && value.emailVerifiedAt == null) { awaitVerification(value.email); return }
         verificationEmail = ""; session = value; value.serverTime?.let(::recordClock); form = AuthForm(); errors = emptyMap()
         signupCccd = null; deferSignupCccd = false; signupCccdError = ""; cccdVerifySheet = false; cccdVerifyError = ""
-        screen = home(); refreshCatalog()
+        screen = home(); refreshCatalog(); refreshRecommendations(force = true)
     }
     private fun run(force: Boolean = false, block: suspend () -> Unit) {
         if (loading && !force) return

@@ -214,11 +214,11 @@ export class CatalogController {
   @Get("discover")
   @ApiOkResponse({
     description:
-      "Genre-grouped movie recommendations for N8 Cineplex ranked by Bayesian rating score with Vietnamese audience comments from MoMo Cinema.",
+      "Genre-grouped NOW_SHOWING movie recommendations for N8 Cineplex ranked by Bayesian rating score with Vietnamese audience comments from MoMo Cinema.",
   })
   @ApiOperation({
     summary:
-      "Discover recommended movies per genre with ratings and Vietnamese audience comments",
+      "Discover recommended now-showing movies per genre with ratings and Vietnamese audience comments",
   })
   @ApiQuery({ name: "genre", required: false, example: "Kinh dị" })
   @ApiQuery({ name: "q", required: false, example: "Trại giam" })
@@ -226,6 +226,11 @@ export class CatalogController {
     const now = new Date();
     const today = businessDate(now);
     const rows = await this.prisma.movie.findMany({
+      where: {
+        showtimes: {
+          some: { status: "ACTIVE", startAt: { gt: now } },
+        },
+      },
       include: {
         showtimes: {
           where: { status: "ACTIVE", startAt: { gt: now } },

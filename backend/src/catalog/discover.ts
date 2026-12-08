@@ -329,9 +329,8 @@ export function buildDiscoverSections(
     const score = toNumericScore(m.ratingScore);
     const count = m.ratingCount ?? 0;
 
-    // Phương án A: include all NOW_SHOWING and COMING_SOON movies, plus ARCHIVE movies
-    // from N8 Cineplex DB that carry real audience ratings/reviews.
-    if (m.availability === "ARCHIVE" && (score === null || count <= 0)) {
+    // Discover displays only movies currently showing at N8 Cineplex.
+    if (m.availability !== "NOW_SHOWING") {
       continue;
     }
 

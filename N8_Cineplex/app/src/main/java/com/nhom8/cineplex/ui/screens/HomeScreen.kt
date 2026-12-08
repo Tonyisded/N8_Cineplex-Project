@@ -32,6 +32,9 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val filtered = if (vm.discover) vm.genreFilteredMovies else vm.filteredMovies
+    val showHomeRecommendations = !vm.discover && !vm.soon && vm.query.isBlank() &&
+        vm.recommendations?.eligible == true &&
+        vm.recommendations?.movies?.isNotEmpty() == true
     var inspectedReviews by remember { mutableStateOf<com.nhom8.cineplex.model.DiscoverMovieItem?>(null) }
     val selectDiscoverGenre: (String) -> Unit = { genre ->
         vm.selectGenre(genre)
@@ -97,11 +100,25 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (showHomeRecommendations) {
+                    item(key = "home-recommendations") {
+                        PersonalizedRecommendationsBlock(
+                            recommendations = vm.recommendations,
+                            vm = vm,
+                            testTagPrefix = "home-rec",
+                        )
+                    }
+                }
                 if (!vm.soon && !vm.discover) stickyHeader(key = "schedule-filters") {
                     Column(Modifier.fillMaxWidth().background(C.Background).padding(vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) { DateSelector(vm); TimeSelector(vm) }
                 }
                 if (!vm.discover) item(key = "banner") {
-                    CinemaBanner(browse = { scope.launch { val last = grid.layoutInfo.totalItemsCount - 1; if (last >= 0) grid.animateScrollToItem((if (vm.soon) 2 else 3).coerceAtMost(last)) } })
+                    val firstMovieIndex = when {
+                        vm.soon -> 2
+                        showHomeRecommendations -> 4
+                        else -> 3
+                    }
+                    CinemaBanner(browse = { scope.launch { val last = grid.layoutInfo.totalItemsCount - 1; if (last >= 0) grid.animateScrollToItem(firstMovieIndex.coerceAtMost(last)) } })
                 }
                 if (vm.discover) {
                     discoverItems(

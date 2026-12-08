@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         })
         val vm = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = CineplexViewModel(account, ApiCatalogRepository()) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = CineplexViewModel(account, ApiCatalogRepository(account)) as T
         })[CineplexViewModel::class.java]
         val seats = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -198,7 +198,7 @@ fun CineplexApp(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, vm) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { seats.refreshClock(); vm.refreshProfile(); vm.refreshCatalog(); supportRefreshTick += 1 } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { seats.refreshClock(); vm.refreshProfile(); vm.refreshCatalog(); vm.refreshRecommendations(force = true); supportRefreshTick += 1 } }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }

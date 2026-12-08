@@ -349,7 +349,7 @@ test("Genre normalization merges synonyms and Bayesian score ranks high-volume 9
   );
 });
 
-test("buildDiscoverSections groups by canonical genres, excludes unrated ARCHIVE, and keeps rated ARCHIVE", () => {
+test("buildDiscoverSections groups by canonical genres and includes ONLY NOW_SHOWING movies", () => {
   const mk = (overrides) => ({
     id: randomUUID(),
     title: "Phim",
@@ -394,6 +394,16 @@ test("buildDiscoverSections groups by canonical genres, excludes unrated ARCHIVE
     ratingCount: 10,
     ratingSource: "MOMO",
   });
+  const comingSoon = mk({
+    title: "Phim Sắp Chiếu Hot",
+    genre: "Hành động",
+    availability: "COMING_SOON",
+    upcomingShowtimeCount: 0,
+    nextShowtimeAt: null,
+    ratingScore: "9.4",
+    ratingCount: 500,
+    ratingSource: "MOMO",
+  });
   const unratedArchive = mk({
     title: "Phim Cũ Không Điểm",
     availability: "ARCHIVE",
@@ -414,26 +424,27 @@ test("buildDiscoverSections groups by canonical genres, excludes unrated ARCHIVE
   const built = buildDiscoverSections([
     hit,
     smallHit,
+    comingSoon,
     unratedArchive,
     ratedArchive,
   ]);
-  assert.equal(built.totalMovies, 3);
+  assert.equal(built.totalMovies, 2);
   const comedy = built.genres.find((g) => g.label === "Hài");
   assert.ok(comedy);
   assert.equal(comedy.movies[0].title, "Trại Giam Hạnh Phúc");
   assert.equal(comedy.movies[1].title, "Phim Hài Nhỏ");
-
-  const horror = built.genres.find((g) => g.label === "Kinh dị");
-  assert.ok(horror);
-  assert.equal(horror.movies[0].title, "Con Mắt Thứ Ba");
-  assert.equal(horror.movies[0].availability, "ARCHIVE");
+  assert.equal(
+    built.genres.some((g) => g.label === "Kinh dị" || g.label === "Hành động"),
+    false,
+  );
 
   const filtered = buildDiscoverSections(
-    [hit, smallHit, unratedArchive, ratedArchive],
-    { genre: "kinh-di", query: "con mat" },
+    [hit, smallHit, comingSoon, unratedArchive, ratedArchive],
+    { genre: "hai", query: "trai giam" },
   );
   assert.equal(filtered.genres.length, 1);
   assert.equal(filtered.genres[0].movies.length, 1);
+  assert.equal(filtered.genres[0].movies[0].availability, "NOW_SHOWING");
 });
 
 test("GET /api/v1/movies/discover route is not captured by :id UUID pipe and returns ratings/reviews", async (t) => {
